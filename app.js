@@ -12,10 +12,12 @@ document.addEventListener('DOMContentLoaded', () => {
       { id: 'p_201', name: 'My Online Store (Official Page)', type: 'page', selected: true }
     ],
     settings: {
-      appId: '854470550953066',
+      appId: '1133687009486708',
       token: '',
+      userToken: '',
       pageId: '',
-      useSimulation: false
+      useSimulation: false,
+      tokenDiagnostics: null
     },
     savedPages: [],
     activeFilter: 'all',
@@ -80,11 +82,17 @@ document.addEventListener('DOMContentLoaded', () => {
     // Sidebar Controls
     bulkDropzone: document.getElementById('bulkDropzone'),
     bulkFileInput: document.getElementById('bulkFileInput'),
+    btnCreateTextPost: document.getElementById('btnCreateTextPost'),
     autoSplitCheckbox: document.getElementById('autoSplitCheckbox'),
     scheduleStartTime: document.getElementById('scheduleStartTime'),
     scheduleInterval: document.getElementById('scheduleInterval'),
     btnApplyAutoSchedule: document.getElementById('btnApplyAutoSchedule'),
+    btnPushAllNativeSchedule: document.getElementById('btnPushAllNativeSchedule'),
     targetDestinationsList: document.getElementById('targetDestinationsList'),
+    selectedPagesCountBadge: document.getElementById('selectedPagesCountBadge'),
+    btnSelectAllPages: document.getElementById('btnSelectAllPages'),
+    btnDeselectAllPages: document.getElementById('btnDeselectAllPages'),
+    btnRefreshPagesList: document.getElementById('btnRefreshPagesList'),
     btnAddCustomGroupBtn: document.getElementById('btnAddCustomGroupBtn'),
     autoShareToGroups: document.getElementById('autoShareToGroups'),
     globalCaptionInput: document.getElementById('globalCaptionInput'),
@@ -97,6 +105,8 @@ document.addEventListener('DOMContentLoaded', () => {
     postSearchInput: document.getElementById('postSearchInput'),
     postSortSelect: document.getElementById('postSortSelect'),
     btnDeleteSelected: document.getElementById('btnDeleteSelected'),
+    btnDraftSelected: document.getElementById('btnDraftSelected'),
+    btnScheduleSelected: document.getElementById('btnScheduleSelected'),
     btnPublishSelected: document.getElementById('btnPublishSelected'),
     postsContainer: document.getElementById('postsContainer'),
 
@@ -136,6 +146,10 @@ document.addEventListener('DOMContentLoaded', () => {
     btnDemoFBLogin: document.getElementById('btnDemoFBLogin'),
     tokenInput: document.getElementById('tokenInput'),
     pageIdInput: document.getElementById('pageIdInput'),
+    fbAppSecretInput: document.getElementById('fbAppSecretInput'),
+    btnExchangePermanentToken: document.getElementById('btnExchangePermanentToken'),
+    btnVerifyToken: document.getElementById('btnVerifyToken'),
+    fbDiagnosticsBox: document.getElementById('fbDiagnosticsBox'),
     useSimulationMode: document.getElementById('useSimulationMode'),
     tokenStatusText: document.getElementById('tokenStatusText'),
     btnSaveSettings: document.getElementById('btnSaveSettings'),
@@ -159,10 +173,20 @@ document.addEventListener('DOMContentLoaded', () => {
     btnApplyAiToAllPosts: document.getElementById('btnApplyAiToAllPosts')
   };
 
-  // Initialize Default Time Value
+  const FB_GRAPH_BASE = 'https://graph.facebook.com/v20.0';
+
+  // Safe HTML Escaping Helper
+  const escapeHtml = (str) => String(str == null ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+  // Initialize Default Time Value (+15 mins to satisfy Facebook's >= 10 min scheduling rule)
   const initDefaultTime = () => {
     const now = new Date();
-    now.setMinutes(now.getMinutes() + 5);
+    now.setMinutes(now.getMinutes() + 15);
     const isoString = new Date(now.getTime() - (now.getTimezoneOffset() * 60000)).toISOString().slice(0, 16);
     DOM.scheduleStartTime.value = isoString;
   };
@@ -183,8 +207,9 @@ document.addEventListener('DOMContentLoaded', () => {
     let colorClass = 'log-info';
     if (type === 'success') colorClass = 'log-success';
     if (type === 'error') colorClass = 'log-error';
+    if (type === 'warning') colorClass = 'log-warning';
 
-    entry.innerHTML = `<span class="log-time">[${timeStr}]</span> <span class="${colorClass}">${msg}</span>`;
+    entry.innerHTML = `<span class="log-time">[${timeStr}]</span> <span class="${colorClass}">${escapeHtml(msg)}</span>`;
     DOM.logConsole.appendChild(entry);
     DOM.logConsole.scrollTop = DOM.logConsole.scrollHeight;
   };
@@ -201,7 +226,23 @@ document.addEventListener('DOMContentLoaded', () => {
       localStorage.setItem('FB_AUTOPOSTER_PERSIST_STATE', JSON.stringify(dataToSave));
     } catch (err) {
       console.warn('LocalStorage save failed:', err);
+      if (err && err.name === 'QuotaExceededError') {
+        logMessage('⚠️ LocalStorage ពេញដោយសាររូបភាពធំពេក — ទិន្នន័យនៅប្រើបានក្នុង Session នេះ តែអាចមិនរក្សាទុកពេល Refresh', 'warning');
+      }
     }
+  };
+
+  // Central State Mutator (Single State Mutator Guard)
+  const mutateState = (updater, options = {}) => {
+    if (typeof updater === 'function') {
+      updater(state);
+    }
+    if (options.save !== false) saveStateToLocalStorage();
+    if (options.renderDestinations) renderDestinations();
+    if (options.renderPosts) renderPosts();
+    else if (options.updateStats) updateStats();
+    if (options.renderPreview) renderFBPreview(options.previewPostId || state.activePreviewPostId);
+    if (options.renderSavedPages) renderSavedPages();
   };
 
   const renderSavedPages = () => {
@@ -225,9 +266,9 @@ document.addEventListener('DOMContentLoaded', () => {
       card.innerHTML = `
         <div style="display:flex; flex-direction:column; gap:2px; overflow:hidden;">
           <div style="font-weight:700; color:var(--text-main); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:180px;">
-            ${page.name} ${isCurrentActive ? '<span style="color:var(--fb-secondary); font-size:0.7rem;">(Active)</span>' : ''}
+            ${escapeHtml(page.name)} ${isCurrentActive ? '<span style="color:var(--fb-secondary); font-size:0.7rem;">(Active)</span>' : ''}
           </div>
-          <div style="font-size:0.7rem; color:var(--text-muted);">ID: ${page.pageId}</div>
+          <div style="font-size:0.7rem; color:var(--text-muted);">ID: ${escapeHtml(page.pageId)}</div>
         </div>
         <div style="display:flex; gap:6px; align-items:center;">
           <button class="btn btn-sm ${isCurrentActive ? 'btn-success' : 'btn-secondary'}" data-action="switch-page" data-index="${index}" style="font-size:0.72rem; padding:3px 8px;">
@@ -243,12 +284,14 @@ document.addEventListener('DOMContentLoaded', () => {
         state.settings.token = page.token;
         state.settings.pageId = page.pageId;
         state.settings.useSimulation = false;
+        state.settings.tokenDiagnostics = null;
         if (DOM.tokenInput) DOM.tokenInput.value = page.token;
         if (DOM.pageIdInput) DOM.pageIdInput.value = page.pageId;
         if (DOM.useSimulationMode) DOM.useSimulationMode.checked = false;
 
         const customUser = { id: page.pageId, name: page.name, email: 'Page Token Active' };
-        updateFBLoginUI(customUser, [{ id: page.pageId, name: page.name, access_token: page.token }]);
+        updateFBLoginUI(customUser, [{ id: page.pageId, name: page.name, access_token: page.token }], { selectedPageId: page.pageId });
+        renderDiagnosticsBox(null);
         saveStateToLocalStorage();
         renderSavedPages();
         logMessage(`⚡ បានផ្លាស់ប្តូរទៅកាន់ Page: ${page.name} ដោយជោគជ័យ!`, 'success');
@@ -277,23 +320,39 @@ document.addEventListener('DOMContentLoaded', () => {
         if (parsed.settings) state.settings = { ...state.settings, ...parsed.settings };
         if (parsed.savedPages && Array.isArray(parsed.savedPages)) state.savedPages = parsed.savedPages;
 
+        // Auto-migrate legacy broken App ID (854470550953066) to the new Pages App ID (1133687009486708)
+        const defaultAppId = (window.LOCAL_FB_CONFIG && window.LOCAL_FB_CONFIG.appId) ? window.LOCAL_FB_CONFIG.appId : '1133687009486708';
+        if (!state.settings.appId || state.settings.appId === '854470550953066') {
+          state.settings.appId = defaultAppId;
+        }
+
         // Sync DOM inputs from loaded settings
-        if (DOM.fbAppIdInput) DOM.fbAppIdInput.value = state.settings.appId || '854470550953066';
+        if (DOM.fbAppIdInput) DOM.fbAppIdInput.value = state.settings.appId || defaultAppId;
         if (DOM.tokenInput) DOM.tokenInput.value = state.settings.token || '';
         if (DOM.pageIdInput) DOM.pageIdInput.value = state.settings.pageId || '';
         if (DOM.useSimulationMode) DOM.useSimulationMode.checked = !!state.settings.useSimulation;
 
         // Restore active user login state if token or userData exists
         if (state.settings.userData || state.settings.token) {
-          const userObj = state.settings.userData || { id: 'usr_token', name: 'Token User', email: 'Token Active' };
-          const pagesArr = state.settings.pagesData || [{ id: state.settings.pageId || '1498126193563744', name: 'Connected Page', access_token: state.settings.token }];
-          updateFBLoginUI(userObj, pagesArr);
+          const userObj = state.settings.userData || { id: state.settings.pageId || 'usr_token', name: 'Connected Page', email: 'Page Token Active' };
+          const pagesArr = state.settings.pagesData && state.settings.pagesData.length > 0
+            ? state.settings.pagesData
+            : (state.settings.pageId ? [{ id: state.settings.pageId, name: userObj.name || 'Connected Page', access_token: state.settings.token }] : []);
+          updateFBLoginUI(userObj, pagesArr, { preserveSimulation: true, silent: true });
           if (DOM.tokenInput) DOM.tokenInput.value = state.settings.token || '';
           if (DOM.pageIdInput) DOM.pageIdInput.value = state.settings.pageId || '';
+          if (DOM.useSimulationMode) DOM.useSimulationMode.checked = !!state.settings.useSimulation;
+          if (state.settings.tokenDiagnostics) {
+            renderDiagnosticsBox(state.settings.tokenDiagnostics);
+          }
+        } else {
+          if (DOM.useSimulationMode) DOM.useSimulationMode.checked = !!state.settings.useSimulation;
         }
 
         renderSavedPages();
         return true;
+      } else {
+        if (DOM.useSimulationMode) DOM.useSimulationMode.checked = !!state.settings.useSimulation;
       }
     } catch (err) {
       console.warn('LocalStorage load failed:', err);
@@ -303,16 +362,25 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Update Header & Counter Stats
   const updateStats = () => {
+    const draftCount = state.posts.filter(p => p.status === 'draft' || p.status === 'fb_draft').length;
+    const scheduledCount = state.posts.filter(p => p.status === 'scheduled' || p.status === 'fb_scheduled').length;
+    const publishedCount = state.posts.filter(p => p.status === 'published').length;
+
     DOM.statTotalPosts.textContent = state.posts.length;
-    DOM.statScheduled.textContent = state.posts.filter(p => p.status === 'scheduled').length;
-    DOM.statPublished.textContent = state.posts.filter(p => p.status === 'published').length;
-    DOM.statActiveGroups.textContent = state.destinations.filter(d => d.selected).length;
+    DOM.statScheduled.textContent = scheduledCount;
+    DOM.statPublished.textContent = publishedCount;
+    const pageDestinations = state.destinations.filter(d => d.type === 'page');
+    const selectedPagesCount = pageDestinations.filter(d => d.selected).length;
+    DOM.statActiveGroups.textContent = selectedPagesCount;
+    if (DOM.selectedPagesCountBadge) {
+      DOM.selectedPagesCountBadge.textContent = `(${selectedPagesCount}/${pageDestinations.length})`;
+    }
 
     // Filter counters
     DOM.filterCountAll.textContent = state.posts.length;
-    DOM.filterCountDraft.textContent = state.posts.filter(p => p.status === 'draft').length;
-    DOM.filterCountScheduled.textContent = state.posts.filter(p => p.status === 'scheduled').length;
-    DOM.filterCountPublished.textContent = state.posts.filter(p => p.status === 'published').length;
+    DOM.filterCountDraft.textContent = draftCount;
+    DOM.filterCountScheduled.textContent = scheduledCount;
+    DOM.filterCountPublished.textContent = publishedCount;
 
     // Selected items counter
     const selectedCount = state.posts.filter(p => p.selected).length;
@@ -323,21 +391,70 @@ document.addEventListener('DOMContentLoaded', () => {
     saveStateToLocalStorage();
   };
 
-  // Render Target Groups in Sidebar & Modal
+  // Sync Real Connected Facebook Pages into Section 3 Multi-Page Selector (replaces fake demo defaults)
+  const DEMO_DEST_IDS = new Set(['g_101', 'g_102', 'p_201', 'p_202', 'p_203']);
+
+  const syncRealPagesToDestinations = (pagesList) => {
+    if (!Array.isArray(pagesList) || pagesList.length === 0) return;
+
+    const prevSelectionMap = new Map(
+      state.destinations.map(d => [String(d.id), !!d.selected])
+    );
+
+    const realPageDestinations = pagesList.map(page => {
+      const idStr = String(page.id);
+      const hasPrev = prevSelectionMap.has(idStr);
+      return {
+        id: idStr,
+        name: page.name || `Page ${idStr}`,
+        type: 'page',
+        selected: hasPrev ? prevSelectionMap.get(idStr) : true,
+        access_token: page.access_token || '',
+        tasks: Array.isArray(page.tasks) ? page.tasks : []
+      };
+    });
+
+    // Preserve any user-added custom non-demo targets that aren't in the fetched list
+    const fetchedIds = new Set(realPageDestinations.map(p => p.id));
+    const customNonDemo = state.destinations.filter(
+      d => !DEMO_DEST_IDS.has(String(d.id)) && !fetchedIds.has(String(d.id))
+    );
+
+    state.destinations = [...realPageDestinations, ...customNonDemo];
+    renderDestinations();
+    renderFBPreview();
+  };
+
+  // Render Target Pages in Sidebar & Modal
   const renderDestinations = () => {
     DOM.targetDestinationsList.innerHTML = '';
     DOM.modalGroupsList.innerHTML = '';
 
+    if (state.destinations.length === 0) {
+      DOM.targetDestinationsList.innerHTML = `<div style="font-size:0.78rem; color:var(--text-muted); text-align:center; padding:12px;">មិនទាន់មាន Facebook Page ទេ — សូមភ្ជាប់ Token ឬចុច "🔄 ទាញ Pages"</div>`;
+    }
+
     state.destinations.forEach((dest, index) => {
+      const hasRealToken = Boolean(dest.access_token && !String(dest.access_token).startsWith('EAAG_DEMO_'));
+      const badgeClass = dest.type === 'page'
+        ? (hasRealToken ? 'mp-token-ready' : 'badge-page')
+        : 'badge-group';
+      const badgeText = dest.type === 'page'
+        ? (hasRealToken ? '✓ Ready' : 'page')
+        : 'group';
+
       // Sidebar Item
       const item = document.createElement('div');
       item.className = 'destination-item';
       item.innerHTML = `
-        <div class="destination-info">
-          <input type="checkbox" data-index="${index}" ${dest.selected ? 'checked' : ''} class="dest-checkbox" />
-          <span style="font-weight:600;">${dest.name}</span>
+        <div class="destination-info" style="min-width:0; flex:1;">
+          <input type="checkbox" id="dest_cb_${index}" data-index="${index}" ${dest.selected ? 'checked' : ''} class="dest-checkbox" />
+          <label for="dest_cb_${index}" class="mp-page-label">
+            <span class="mp-page-name" title="${escapeHtml(dest.name)}">${escapeHtml(dest.name)}</span>
+            <span class="mp-page-id">ID: ${escapeHtml(dest.id)}</span>
+          </label>
         </div>
-        <span class="destination-badge ${dest.type === 'page' ? 'badge-page' : 'badge-group'}">${dest.type}</span>
+        <span class="destination-badge ${badgeClass}">${badgeText}</span>
       `;
       DOM.targetDestinationsList.appendChild(item);
 
@@ -346,11 +463,11 @@ document.addEventListener('DOMContentLoaded', () => {
       modalItem.className = 'destination-item';
       modalItem.innerHTML = `
         <div class="destination-info">
-          <span style="font-weight:600;">${dest.name}</span>
-          <span style="font-size:0.75rem; color: var(--text-muted);">(${dest.id})</span>
+          <span style="font-weight:600;">${escapeHtml(dest.name)}</span>
+          <span style="font-size:0.75rem; color: var(--text-muted);">(${escapeHtml(dest.id)})</span>
         </div>
         <div style="display:flex; align-items:center; gap:8px;">
-          <span class="destination-badge ${dest.type === 'page' ? 'badge-page' : 'badge-group'}">${dest.type}</span>
+          <span class="destination-badge ${badgeClass}">${badgeText}</span>
           <button class="btn btn-sm btn-danger btn-delete-dest" data-index="${index}">&times;</button>
         </div>
       `;
@@ -361,7 +478,9 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('.dest-checkbox').forEach(cb => {
       cb.addEventListener('change', (e) => {
         const idx = parseInt(e.target.dataset.index);
-        state.destinations[idx].selected = e.target.checked;
+        if (state.destinations[idx]) {
+          state.destinations[idx].selected = e.target.checked;
+        }
         updateStats();
         renderFBPreview();
       });
@@ -370,7 +489,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Delete Target Group Listener
     document.querySelectorAll('.btn-delete-dest').forEach(btn => {
       btn.addEventListener('click', (e) => {
-        const idx = parseInt(e.target.dataset.index);
+        const idx = parseInt(e.currentTarget.dataset.index);
         state.destinations.splice(idx, 1);
         renderDestinations();
         updateStats();
@@ -378,6 +497,20 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     updateStats();
+    if (state.posts.length === 0) {
+      const heroPill = DOM.postsContainer ? DOM.postsContainer.querySelector('.hero-feature-pill') : null;
+      if (heroPill) {
+        const activeCount = state.destinations.filter(d => d.type === 'page' && d.selected).length;
+        heroPill.textContent = `🚩 បានជ្រើស ${activeCount} Page(s)`;
+      }
+    }
+  };
+
+  // Create a Blank Text-Only Post (with optional ability to attach images later)
+  const createBlankTextPost = () => {
+    const newPost = createPostObject(null, [], '');
+    mutateState(s => s.posts.push(newPost), { renderPosts: true, renderPreview: true, previewPostId: newPost.id });
+    logMessage(`✍️ បានបង្កើត Text Post #${state.posts.length} ថ្មី!`, 'success');
   };
 
   // Create a New Post Object
@@ -388,12 +521,18 @@ document.addEventListener('DOMContentLoaded', () => {
     return {
       id: 'post_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
       caption: caption || `Post #${postCount} - ស្វាគមន៍មកកាន់ទំព័ររបស់យើង! #promotion #khmershop`,
-      images: [primaryImageUrl, ...extraImages],
+      images: primaryImageUrl ? [primaryImageUrl, ...extraImages] : [...extraImages],
       scheduledTime: scheduledTime || DOM.scheduleStartTime.value,
       status: 'draft',
       targetGroups: selectedGroupIds,
       selected: false,
-      publishedId: null
+      publishedId: null,
+      fbPermalink: null,
+      fbPostMode: null,
+      fbIsPublished: null,
+      pageResults: [],
+      isSimulated: false,
+      lastError: null
     };
   };
 
@@ -408,23 +547,48 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const intervalMins = parseInt(DOM.scheduleInterval.value) || 30;
-    let baseTime = new Date(startTimeStr).getTime();
+    const baseTime = new Date(startTimeStr).getTime();
+    let updatedCount = 0;
 
-    state.posts.forEach((post, idx) => {
-      const scheduledDate = new Date(baseTime + (idx * intervalMins * 60000));
+    state.posts.forEach((post) => {
+      // Do not overwrite posts already published or synced to Facebook (Published / FB Draft / FB Scheduled)
+      if (post.status === 'published' || post.status === 'fb_scheduled' || post.status === 'fb_draft') return;
+      const scheduledDate = new Date(baseTime + (updatedCount * intervalMins * 60000));
       const isoLocal = new Date(scheduledDate.getTime() - (scheduledDate.getTimezoneOffset() * 60000)).toISOString().slice(0, 16);
-      
+
       post.scheduledTime = isoLocal;
       post.status = 'scheduled';
+      post.lastError = null;
+      updatedCount++;
     });
+
+    if (updatedCount === 0) {
+      alert('Posts ទាំងអស់ត្រូវបាន Publish ឬកំណត់ម៉ោងលើ Facebook រួចរាល់ហើយ!');
+      return;
+    }
 
     renderPosts();
     updateStats();
-    logMessage(`បានកំណត់ Auto-Schedule ជូន Posts ចំនួន ${state.posts.length} ដោយជោគជ័យ!`, 'success');
+    logMessage(`បានកំណត់ម៉ោង Schedule ជូន Posts ចំនួន ${updatedCount} ដោយជោគជ័យ! (ចុច "🚀 ផ្ញើ Schedule ទាំងអស់ទៅ Facebook" ដើម្បីឱ្យ Facebook ផុសស្វ័យប្រវត្តិ)`, 'success');
   };
 
   // Render Realistic Facebook Feed Live Preview Card
   const renderFBPreview = (postId = null) => {
+    // Always sync active selected real Page Name & Multi-Page target badge (even when 0 posts!)
+    const selectedPages = state.destinations.filter(d => d.type === 'page' && d.selected);
+    const activePage = selectedPages[0] || state.destinations.find(d => d.type === 'page');
+    DOM.fbPreviewPageName.textContent = activePage ? activePage.name : 'Facebook Page';
+    DOM.fbPreviewAvatar.textContent = activePage ? activePage.name.charAt(0).toUpperCase() : 'FB';
+
+    if (selectedPages.length > 0) {
+      const previewNames = selectedPages.slice(0, 3).map(p => p.name).join(', ');
+      const moreText = selectedPages.length > 3 ? ` +${selectedPages.length - 3} ទៀត` : '';
+      DOM.fbPreviewGroupBadge.style.display = 'flex';
+      DOM.fbPreviewGroupBadge.querySelector('span').textContent = `📢 នឹងផុសចូល ${selectedPages.length} Page(s): ${previewNames}${moreText}`;
+    } else {
+      DOM.fbPreviewGroupBadge.style.display = 'none';
+    }
+
     let post = null;
     if (postId) {
       post = state.posts.find(p => p.id === postId);
@@ -434,21 +598,19 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (!post) {
-      DOM.fbPreviewCaption.textContent = 'មិនទាន់មាន Post សម្រាប់ Preview...';
+      DOM.previewPostNumberBadge.textContent = 'Ready';
+      DOM.fbPreviewTime.textContent = 'Just now';
+      DOM.fbPreviewCaption.textContent = 'សូមទម្លាក់រូបភាព ឬបង្កើត Post នៅផ្ទាំងកណ្តាល ដើម្បីមើលគំរូ Facebook Feed ពិតៗនៅទីនេះ...';
+      DOM.fbPreviewPhotoGrid.style.display = 'grid';
       DOM.fbPreviewPhotoGrid.className = 'fb-photo-grid grid-1';
       DOM.fbPreviewPhotoGrid.innerHTML = `<img src="https://images.unsplash.com/photo-1526170375885-4d8ecf77b99f?w=600&auto=format&fit=crop&q=80" alt="Preview" />`;
-      DOM.fbPreviewGroupBadge.style.display = 'none';
+      refreshIcons();
       return;
     }
 
     state.activePreviewPostId = post.id;
     const postIdx = state.posts.findIndex(p => p.id === post.id) + 1;
     DOM.previewPostNumberBadge.textContent = `Post #${postIdx}`;
-
-    // Active Page Name
-    const activePage = state.destinations.find(d => d.type === 'page');
-    DOM.fbPreviewPageName.textContent = activePage ? activePage.name : 'My Facebook Page';
-    DOM.fbPreviewAvatar.textContent = activePage ? activePage.name.charAt(0) : 'FB';
 
     // Formatted Schedule Time
     if (post.scheduledTime) {
@@ -462,50 +624,175 @@ document.addEventListener('DOMContentLoaded', () => {
     DOM.fbPreviewCaption.textContent = post.caption || '';
 
     // Photo Grid Rendering Algorithm
-    const images = post.images || [];
+    const images = (post.images || []).filter(Boolean);
     const count = images.length;
     DOM.fbPreviewPhotoGrid.innerHTML = '';
 
-    if (count === 1) {
-      DOM.fbPreviewPhotoGrid.className = 'fb-photo-grid grid-1';
-      DOM.fbPreviewPhotoGrid.innerHTML = `<img src="${images[0]}" alt="Post Image" />`;
-    } else if (count === 2) {
-      DOM.fbPreviewPhotoGrid.className = 'fb-photo-grid grid-2';
-      DOM.fbPreviewPhotoGrid.innerHTML = `
-        <img src="${images[0]}" alt="Post Image 1" />
-        <img src="${images[1]}" alt="Post Image 2" />
-      `;
-    } else if (count === 3) {
-      DOM.fbPreviewPhotoGrid.className = 'fb-photo-grid grid-3';
-      DOM.fbPreviewPhotoGrid.innerHTML = `
-        <img src="${images[0]}" alt="Post Image 1" />
-        <img src="${images[1]}" alt="Post Image 2" />
-        <img src="${images[2]}" alt="Post Image 3" />
-      `;
-    } else if (count >= 4) {
-      DOM.fbPreviewPhotoGrid.className = 'fb-photo-grid grid-4';
-      const extraCount = count - 4;
-      DOM.fbPreviewPhotoGrid.innerHTML = `
-        <div class="grid-item"><img src="${images[0]}" alt="Img 1" /></div>
-        <div class="grid-item"><img src="${images[1]}" alt="Img 2" /></div>
-        <div class="grid-item"><img src="${images[2]}" alt="Img 3" /></div>
-        <div class="grid-item">
-          <img src="${images[3]}" alt="Img 4" />
-          ${extraCount > 0 ? `<div class="more-photos-overlay">+${extraCount}</div>` : ''}
+    if (count === 0) {
+      DOM.fbPreviewPhotoGrid.style.display = 'none';
+    } else {
+      DOM.fbPreviewPhotoGrid.style.display = 'grid';
+      if (count === 1) {
+        DOM.fbPreviewPhotoGrid.className = 'fb-photo-grid grid-1';
+        DOM.fbPreviewPhotoGrid.innerHTML = `<img src="${images[0]}" alt="Post Image" />`;
+      } else if (count === 2) {
+        DOM.fbPreviewPhotoGrid.className = 'fb-photo-grid grid-2';
+        DOM.fbPreviewPhotoGrid.innerHTML = `
+          <img src="${images[0]}" alt="Post Image 1" />
+          <img src="${images[1]}" alt="Post Image 2" />
+        `;
+      } else if (count === 3) {
+        DOM.fbPreviewPhotoGrid.className = 'fb-photo-grid grid-3';
+        DOM.fbPreviewPhotoGrid.innerHTML = `
+          <img src="${images[0]}" alt="Post Image 1" />
+          <img src="${images[1]}" alt="Post Image 2" />
+          <img src="${images[2]}" alt="Post Image 3" />
+        `;
+      } else if (count >= 4) {
+        DOM.fbPreviewPhotoGrid.className = 'fb-photo-grid grid-4';
+        const extraCount = count - 4;
+        DOM.fbPreviewPhotoGrid.innerHTML = `
+          <div class="grid-item"><img src="${images[0]}" alt="Img 1" /></div>
+          <div class="grid-item"><img src="${images[1]}" alt="Img 2" /></div>
+          <div class="grid-item"><img src="${images[2]}" alt="Img 3" /></div>
+          <div class="grid-item">
+            <img src="${images[3]}" alt="Img 4" />
+            ${extraCount > 0 ? `<div class="more-photos-overlay">+${extraCount}</div>` : ''}
+          </div>
+        `;
+      }
+    }
+
+    refreshIcons();
+  };
+
+  // Format Post Status Label
+  const getPostStatusLabel = (status) => {
+    switch (status) {
+      case 'draft': return 'LOCAL DRAFT';
+      case 'fb_draft': return 'FB DRAFT ✓';
+      case 'scheduled': return 'LOCAL SCHEDULE';
+      case 'fb_scheduled': return 'FB SCHEDULED ✓';
+      case 'publishing': return 'SENDING...';
+      case 'published': return 'PUBLISHED ✓';
+      case 'failed': return 'FAILED';
+      default: return String(status || 'DRAFT').toUpperCase();
+    }
+  };
+
+  // Render Verified Facebook Result / Error Bar on Post Card (supports Single & Multi-Page!)
+  const renderPostResultBar = (post) => {
+    const pageResults = Array.isArray(post.pageResults) ? post.pageResults : [];
+
+    // Multi-Page (or structured per-Page) results display
+    if (pageResults.length > 0) {
+      const okCount = pageResults.filter(r => r.ok).length;
+      const allSim = pageResults.every(r => r.isSimulated);
+      const barClass = allSim
+        ? 'is-sim'
+        : (okCount === 0
+          ? 'is-error'
+          : (post.status === 'fb_draft'
+            ? 'is-draft'
+            : (post.status === 'fb_scheduled' ? 'is-scheduled' : 'is-success')));
+
+      const rowsHtml = pageResults.map(r => {
+        if (r.isSimulated) {
+          const modeName = r.mode === 'fb_draft' ? 'FB Draft' : (r.mode === 'fb_scheduled' ? 'FB Schedule' : 'Public');
+          return `
+            <div class="fb-page-result-row">
+              <span>🧪 <strong>${escapeHtml(r.pageName)}</strong> (${modeName} Simulation) • ID: ${escapeHtml(r.id)}</span>
+            </div>
+          `;
+        }
+        if (r.ok) {
+          const icon = r.mode === 'fb_draft' ? '📝' : (r.mode === 'fb_scheduled' ? '⏰' : '✅');
+          const modeTxt = r.mode === 'fb_draft' ? 'FB Draft' : (r.mode === 'fb_scheduled' ? 'FB Scheduled' : 'Public');
+          const linkLabel = r.mode === 'public' ? 'បើកមើលលើ FB' : 'បើក Meta Suite';
+          const warnTxt = (r.mode === 'public' && r.is_published === false) ? ' ⚠️(is_published=false)' : '';
+          const linkHtml = r.permalink
+            ? `<a class="fb-open-link" href="${escapeHtml(r.permalink)}" target="_blank" rel="noopener noreferrer">🔗 ${linkLabel}</a>`
+            : '';
+          return `
+            <div class="fb-page-result-row">
+              <span>${icon} <strong>${escapeHtml(r.pageName)}</strong> (${modeTxt}${warnTxt}) • ID: ${escapeHtml(r.id)}</span>
+              ${linkHtml}
+            </div>
+          `;
+        }
+        return `
+          <div class="fb-page-result-row" style="color:#f87171;">
+            <span>❌ <strong>${escapeHtml(r.pageName)}</strong>: ${escapeHtml(r.error || 'បរាជ័យ')}</span>
+          </div>
+        `;
+      }).join('');
+
+      return `
+        <div class="fb-post-result-bar ${barClass}">
+          <div class="fb-page-results-list" style="width:100%;">
+            ${pageResults.length > 1 ? `<div style="font-weight:700; margin-bottom:2px;">📢 លទ្ធផល Multi-Page៖ ជោគជ័យ ${okCount} / ${pageResults.length} Pages</div>` : ''}
+            ${rowsHtml}
+          </div>
         </div>
       `;
     }
 
-    // Target Groups Share Badge
-    const groupCount = post.targetGroups ? post.targetGroups.length : 0;
-    if (groupCount > 0 && DOM.autoShareToGroups.checked) {
-      DOM.fbPreviewGroupBadge.style.display = 'flex';
-      DOM.fbPreviewGroupBadge.querySelector('span').textContent = `នឹង Auto-Share ទៅកាន់ ${groupCount} Target Groups បន្ទាប់ពីផុស`;
-    } else {
-      DOM.fbPreviewGroupBadge.style.display = 'none';
+    if (post.lastError) {
+      return `
+        <div class="fb-post-result-bar is-error">
+          <span>❌ ${escapeHtml(post.lastError)}</span>
+        </div>
+      `;
+    }
+    if (!post.publishedId) return '';
+
+    if (post.isSimulated) {
+      const modeName = post.fbPostMode === 'fb_draft'
+        ? 'FB Draft'
+        : (post.fbPostMode === 'fb_scheduled' ? 'FB Schedule' : 'Public');
+      return `
+        <div class="fb-post-result-bar is-sim">
+          <span>🧪 Simulation (${modeName}) • ID ក្លែងក្លាយ: ${escapeHtml(post.publishedId)} (មិនបានផ្ញើទៅ Facebook ពិត)</span>
+        </div>
+      `;
     }
 
-    refreshIcons();
+    const linkHtml = post.fbPermalink
+      ? `<a class="fb-open-link" href="${escapeHtml(post.fbPermalink)}" target="_blank" rel="noopener noreferrer">🔗 ${post.status === 'published' ? 'បើកមើលលើ Facebook' : 'បើក Meta Business Suite'}</a>`
+      : '';
+
+    if (post.status === 'fb_draft') {
+      return `
+        <div class="fb-post-result-bar is-draft">
+          <span>📝 បានផ្ញើចូល Facebook Drafts រួចរាល់ • ID: ${escapeHtml(post.publishedId)}</span>
+          ${linkHtml}
+        </div>
+      `;
+    }
+
+    if (post.status === 'fb_scheduled') {
+      const schedLabel = post.scheduledTime ? new Date(post.scheduledTime).toLocaleString('km-KH', { dateStyle: 'short', timeStyle: 'short' }) : '';
+      return `
+        <div class="fb-post-result-bar is-scheduled">
+          <span>⏰ បានកំណត់ម៉ោងលើ Facebook (${escapeHtml(schedLabel)}) • ID: ${escapeHtml(post.publishedId)}</span>
+          ${linkHtml}
+        </div>
+      `;
+    }
+
+    if (post.status === 'published') {
+      const hiddenWarn = post.fbIsPublished === false
+        ? ' (⚠️ FB រាយការណ៍ is_published=false — សូមពិនិត្យ Meta Business Suite)'
+        : '';
+      return `
+        <div class="fb-post-result-bar is-success">
+          <span>✅ ផុស Public លើ Facebook ជោគជ័យ${hiddenWarn} • ID: ${escapeHtml(post.publishedId)}</span>
+          ${linkHtml}
+        </div>
+      `;
+    }
+
+    return '';
   };
 
   // Render Posts Cards List in Center Workspace
@@ -514,7 +801,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Filter Logic by Status
     let filteredPosts = [...state.posts];
-    if (state.activeFilter !== 'all') {
+    if (state.activeFilter === 'draft') {
+      filteredPosts = filteredPosts.filter(p => p.status === 'draft' || p.status === 'fb_draft');
+    } else if (state.activeFilter === 'scheduled') {
+      filteredPosts = filteredPosts.filter(p => p.status === 'scheduled' || p.status === 'fb_scheduled');
+    } else if (state.activeFilter !== 'all') {
       filteredPosts = filteredPosts.filter(p => p.status === state.activeFilter);
     }
 
@@ -536,15 +827,55 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    // Show empty state inline (since emptyPostsState is managed by JS, not in DOM)
+    // Interactive Studio Welcome / Hero Dropzone when 0 posts
     if (state.posts.length === 0) {
+      const activePagesCount = state.destinations.filter(d => d.type === 'page' && d.selected).length;
       DOM.postsContainer.innerHTML = `
         <div class="empty-posts-state">
-          <i data-lucide="image" style="width:64px;height:64px;"></i>
-          <h3>មិនទាន់មាន Post ឡើយ</h3>
-          <p>សូម Drag & Drop រូបភាពចូលក្នុង Sidebar ខាងឆ្វេង ឬ ចុចប៊ូតុង "សាកល្បង Demo" ខាងលើ</p>
+          <div class="hero-empty-card" id="heroDropzoneCard">
+            <div class="hero-empty-orb">
+              <i data-lucide="upload-cloud"></i>
+            </div>
+            <h3>ទម្លាក់រូបភាពច្រើនចូលទីនេះ ដើម្បីចាប់ផ្តើម</h3>
+            <p>បង្កើត Bulk Posts រហ័ស ហើយជ្រើសរើសផុសជា <strong>Public</strong>, <strong>FB Draft</strong> ឬ <strong>FB Native Schedule</strong> ចូលគ្រប់ Facebook Pages ដែលបានធីក។</p>
+            <div class="hero-empty-actions">
+              <button class="btn btn-primary btn-glow" id="heroBtnUpload">
+                <i data-lucide="image-plus"></i> ជ្រើសរូបភាពពីកុំព្យូទ័រ
+              </button>
+              <button class="btn btn-secondary" id="heroBtnCreateText">
+                <i data-lucide="file-text"></i> បង្កើត Text Post
+              </button>
+              <button class="btn btn-ghost-accent" id="heroBtnLoadDemo">
+                <i data-lucide="sparkles"></i> សាកល្បង Demo
+              </button>
+            </div>
+            <div class="hero-empty-pills">
+              <span class="hero-feature-pill">🚩 បានជ្រើស ${activePagesCount} Page(s)</span>
+              <span class="hero-feature-pill">🌐 Public Feed</span>
+              <span class="hero-feature-pill">📝 Meta Drafts</span>
+              <span class="hero-feature-pill">⏰ Native Schedule</span>
+            </div>
+          </div>
         </div>
       `;
+
+      const heroCard = document.getElementById('heroDropzoneCard');
+      if (heroCard) {
+        heroCard.addEventListener('dragover', (e) => { e.preventDefault(); heroCard.classList.add('drag-over'); });
+        heroCard.addEventListener('dragleave', () => heroCard.classList.remove('drag-over'));
+        heroCard.addEventListener('drop', (e) => {
+          e.preventDefault();
+          heroCard.classList.remove('drag-over');
+          handleBulkUploadFiles(e.dataTransfer.files);
+        });
+      }
+      const heroBtnUpload = document.getElementById('heroBtnUpload');
+      if (heroBtnUpload) heroBtnUpload.addEventListener('click', () => DOM.bulkFileInput.click());
+      const heroBtnCreateText = document.getElementById('heroBtnCreateText');
+      if (heroBtnCreateText) heroBtnCreateText.addEventListener('click', createBlankTextPost);
+      const heroBtnLoadDemo = document.getElementById('heroBtnLoadDemo');
+      if (heroBtnLoadDemo) heroBtnLoadDemo.addEventListener('click', loadDemoData);
+
       refreshIcons();
       updateStats();
       return;
@@ -575,7 +906,9 @@ document.addEventListener('DOMContentLoaded', () => {
         <!-- Left: Media Section -->
         <div class="post-media-section">
           <div class="main-media-preview">
-            <img src="${mainImg}" alt="Primary Image" />
+            ${mainImg
+              ? `<img src="${mainImg}" alt="Primary Image" />`
+              : `<div class="main-media-placeholder"><i data-lucide="file-text" style="width:28px;height:28px;"></i><span>Text Post (គ្មានរូបភាព)</span></div>`}
             <span class="media-count-badge">${post.images.length} រូបភាព</span>
           </div>
 
@@ -599,11 +932,14 @@ document.addEventListener('DOMContentLoaded', () => {
               <input type="checkbox" class="post-select-cb" data-id="${post.id}" ${post.selected ? 'checked' : ''} />
               <span>Post #${globalIndex}</span>
             </div>
-            <span class="status-badge ${post.status}">● ${post.status.toUpperCase()}</span>
+            <span class="status-badge ${escapeHtml(post.status)}">● ${getPostStatusLabel(post.status)}</span>
           </div>
 
           <!-- Caption Text Area -->
-          <textarea class="form-control post-caption-input" data-id="${post.id}" rows="3" placeholder="បញ្ចូល Caption សម្រាប់ Post នេះ...">${post.caption || ''}</textarea>
+          <textarea class="form-control post-caption-input" data-id="${post.id}" rows="3" placeholder="បញ្ចូល Caption សម្រាប់ Post នេះ...">${escapeHtml(post.caption || '')}</textarea>
+
+          <!-- Verified Facebook API Result / Error Bar -->
+          ${renderPostResultBar(post)}
 
           <!-- Footer Actions & Time Selector -->
           <div class="post-card-footer">
@@ -622,9 +958,17 @@ document.addEventListener('DOMContentLoaded', () => {
               <button class="btn btn-sm btn-danger btn-delete-post" data-id="${post.id}" title="លុប Post នេះ">
                 <i data-lucide="trash-2"></i>
               </button>
-              <button class="btn btn-sm btn-primary btn-publish-single" data-id="${post.id}" title="ផុស Post នេះភ្លាមៗ">
-                <i data-lucide="send"></i>
-              </button>
+              <div class="fb-action-mode-group">
+                <button class="btn btn-sm btn-draft-single" data-id="${post.id}" title="ផ្ញើចូល Facebook Draft (Meta Business Suite)">
+                  <i data-lucide="file-edit"></i> Draft
+                </button>
+                <button class="btn btn-sm btn-schedule-single" data-id="${post.id}" title="កំណត់ម៉ោងលើ Facebook ផ្ទាល់ (10នាទី - 30ថ្ងៃ)">
+                  <i data-lucide="calendar-clock"></i> Schedule
+                </button>
+                <button class="btn btn-sm btn-primary btn-publish-single" data-id="${post.id}" title="ផុសជា Public លើ Facebook ភ្លាមៗ">
+                  <i data-lucide="send"></i> Public
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -719,8 +1063,14 @@ document.addEventListener('DOMContentLoaded', () => {
           const newPost = JSON.parse(JSON.stringify(post));
           newPost.id = 'post_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
           newPost.status = 'draft';
-          state.posts.push(newPost);
-          renderPosts();
+          newPost.publishedId = null;
+          newPost.fbPermalink = null;
+          newPost.fbPostMode = null;
+          newPost.fbIsPublished = null;
+          newPost.pageResults = [];
+          newPost.isSimulated = false;
+          newPost.lastError = null;
+          mutateState(s => s.posts.push(newPost), { renderPosts: true });
           logMessage(`បានចម្លង Post #${state.posts.length} ដោយជោគជ័យ!`, 'info');
         }
       });
@@ -730,19 +1080,37 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('.btn-delete-post').forEach(btn => {
       btn.addEventListener('click', (e) => {
         const id = e.currentTarget.dataset.id;
-        state.posts = state.posts.filter(p => p.id !== id);
-        renderPosts();
-        renderFBPreview();
+        mutateState(s => {
+          s.posts = s.posts.filter(p => p.id !== id);
+        }, { renderPosts: true, renderPreview: true });
         logMessage(`បានលុប Post ដោយជោគជ័យ`, 'info');
       });
     });
 
-    // Publish Single Post Button
+    // Send Single Post as Facebook Draft
+    document.querySelectorAll('.btn-draft-single').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const id = e.currentTarget.dataset.id;
+        const post = state.posts.find(p => p.id === id);
+        if (post) executePublishPost(post, 'fb_draft');
+      });
+    });
+
+    // Send Single Post as Facebook Native Scheduled Post
+    document.querySelectorAll('.btn-schedule-single').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const id = e.currentTarget.dataset.id;
+        const post = state.posts.find(p => p.id === id);
+        if (post) executePublishPost(post, 'fb_scheduled');
+      });
+    });
+
+    // Publish Single Post Public Immediately
     document.querySelectorAll('.btn-publish-single').forEach(btn => {
       btn.addEventListener('click', (e) => {
         const id = e.currentTarget.dataset.id;
         const post = state.posts.find(p => p.id === id);
-        if (post) executePublishPost(post);
+        if (post) executePublishPost(post, 'public');
       });
     });
   };
@@ -819,166 +1187,436 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   };
 
-  // Execute Publishing a Post (Real Facebook Graph API or Simulation)
-  const executePublishPost = (post) => {
-    post.status = 'publishing';
-    renderPosts();
-    logMessage(`កំពុងដំណើរការ ផុស Post #${state.posts.indexOf(post) + 1}...`, 'info');
+  // Helper: map MIME type to image filename extension
+  const getExtensionFromMime = (mime) => {
+    if (mime === 'image/png') return 'png';
+    if (mime === 'image/webp') return 'webp';
+    if (mime === 'image/gif') return 'gif';
+    return 'jpg';
+  };
 
-    const token = (state.settings.token || '').trim();
-    const pageId = (state.settings.pageId || '').trim();
-    const isRealMode = !state.settings.useSimulation && token && pageId;
+  // Helper: translate Facebook Graph API errors to clear Khmer explanations
+  const formatFbApiError = (errorObj) => {
+    const code = errorObj && errorObj.code ? errorObj.code : '';
+    const subcode = errorObj && errorObj.error_subcode ? `/${errorObj.error_subcode}` : '';
+    const rawMsg = (errorObj && errorObj.message) ? errorObj.message : 'Unknown Facebook API Error';
+    const lower = rawMsg.toLowerCase();
 
-    if (isRealMode) {
-      logMessage(`[REAL POSTING] កំពុងផ្ញើទៅ Facebook Graph API (Page ID: ${pageId})...`, 'info');
-      // ── Multi-image helper: upload one photo as unpublished, return its id ──
-      const uploadPhotoUnpublished = (imgSrc) => {
-        const isDataUrl = imgSrc.startsWith('data:');
-        if (isDataUrl) {
-          const blob = dataURItoBlob(imgSrc);
-          if (!blob) return Promise.reject(new Error('រូបភាពមានបញ្ហា មិនអាចប្រែក្លាយជា Format រូបភាព!'));
-          const fd = new FormData();
-          fd.append('source', blob, 'photo.jpg');
-          fd.append('published', 'false');
-          fd.append('access_token', token);
-          return fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(pageId)}/photos`, { method: 'POST', body: fd })
-            .then(r => r.json());
-        } else {
-          return fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(pageId)}/photos`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ url: imgSrc, published: false, access_token: token })
-          }).then(r => r.json());
-        }
-      };
+    if (code === 190 || lower.includes('expired') || lower.includes('invalid oauth')) {
+      return `Token ផុតកំណត់ ឬមិនត្រឹមត្រូវ (Code 190) — សូមយក Page Access Token ថ្មី! (${rawMsg})`;
+    }
+    if (code === 200 || lower.includes('publish_actions') || lower.includes('pages_manage_posts') || lower.includes('as the page itself')) {
+      return `Token នេះជា User Token ឬខ្វះសិទ្ធិ pages_manage_posts (Code 200) — ត្រូវប្រើ Page Access Token របស់ Admin Page! (${rawMsg})`;
+    }
+    if (code === 100 && (lower.includes('scheduled_publish_time') || lower.includes('scheduled'))) {
+      return `ម៉ោង Schedule មិនត្រឹមត្រូវ (Code 100) — Facebook តម្រូវឱ្យម៉ោងនៅអនាគតចន្លោះ ១០ នាទី ដល់ ៣០ ថ្ងៃ! (${rawMsg})`;
+    }
+    if (code === 10 || lower.includes('application does not have permission')) {
+      return `Meta App មិនទាន់មានសិទ្ធិផុស (Code 10) — សូមពិនិត្យសិទ្ធិ pages_manage_posts & pages_read_engagement លើ Meta Developer! (${rawMsg})`;
+    }
+    if (code === 368) {
+      return `Facebook បានផ្អាកការផុសជាបណ្តោះអាសន្នដោយសារផុសញឹកពេក (Code 368): ${rawMsg}`;
+    }
+    return `[FB Error ${code}${subcode}] ${rawMsg}`;
+  };
 
-      const handleApiError = (data, endpoint) => {
-        post.status = 'draft';
-        renderPosts();
-        const errMsg = data.error ? data.error.message : 'Unknown Error';
-        logMessage(`[FB API ERROR - ${endpoint}] ${errMsg}`, 'error');
-        if (errMsg.includes('publish_actions') || errMsg.includes('200')) {
-          alert(`Facebook API Error:\nToken នេះជា User Token មិនទាន់ជា Page Token ឡើយ!\n\n💡 ចូលទៅ FB Token API ➡️ Continue with Facebook ➡️ ជ្រើស Page ➡️ Save Settings!`);
-        } else {
-          alert(`Facebook Graph API Error:\n${errMsg}\n\nសូមពិនិត្យ Token & Page ID ក្នុង FB Token API!`);
-        }
-      };
+  // Upload one photo to /{pageId}/photos as unpublished (& temporary with fallback), returning its photo ID (media_fbid)
+  const uploadPhotoUnpublished = async (imgSrc, pageId, token, includeTemporary = true) => {
+    const endpoint = `${FB_GRAPH_BASE}/${encodeURIComponent(pageId)}/photos`;
+    const isDataUrl = imgSrc.startsWith('data:');
+    let data;
 
-      if (post.images && post.images.length > 0) {
-        const images = post.images;
-
-        if (images.length === 1) {
-          // ── Single image: post directly to /photos with published=true ──
-          const firstImg = images[0];
-          const isDataUrl = firstImg.startsWith('data:');
-          let fetchOptions = {};
-
-          if (isDataUrl) {
-            const blob = dataURItoBlob(firstImg);
-            if (!blob) {
-              alert('រូបភាពមានបញ្ហា មិនអាចប្រែក្លាយជា Format រូបភាព!');
-              post.status = 'draft'; renderPosts(); return;
-            }
-            const fd = new FormData();
-            fd.append('source', blob, 'photo.jpg');
-            fd.append('caption', post.caption || '');
-            fd.append('published', 'true');
-            fd.append('access_token', token);
-            fetchOptions = { method: 'POST', body: fd };
-          } else {
-            fetchOptions = {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ url: firstImg, caption: post.caption || '', published: true, access_token: token })
-            };
-          }
-
-          fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(pageId)}/photos`, fetchOptions)
-            .then(r => r.json())
-            .then(data => {
-              if (data.id || data.post_id) {
-                post.status = 'published';
-                post.publishedId = data.post_id || data.id;
-                renderPosts();
-                logMessage(`[FB SUCCESS] ផុសរូបភាព ១ ចំនួន បានជោគជ័យ! ID: ${post.publishedId}`, 'success');
-              } else { handleApiError(data, '/photos single'); }
-            })
-            .catch(err => { post.status = 'draft'; renderPosts(); logMessage(`[FB NETWORK ERROR] ${err.message}`, 'error'); });
-
-        } else {
-          // ── Multiple images: upload all as unpublished → create one feed post ──
-          logMessage(`[MULTI-PHOTO] កំពុង Upload រូបភាព ${images.length} ចំនួន...`, 'info');
-
-          Promise.all(images.map(img => uploadPhotoUnpublished(img)))
-            .then(results => {
-              const failedIdx = results.findIndex(r => r.error || !r.id);
-              if (failedIdx !== -1) {
-                const errMsg = results[failedIdx].error ? results[failedIdx].error.message : 'Upload failed';
-                handleApiError({ error: { message: errMsg } }, `/photos unpublished[${failedIdx}]`);
-                return;
-              }
-
-              logMessage(`[MULTI-PHOTO] Upload រូបភាព ${images.length} ចំនួន រួចរាល់! កំពុង Post ទៅ Feed...`, 'info');
-
-              const attachedMedia = results.map(r => ({ media_fbid: r.id }));
-
-              return fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(pageId)}/feed`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  message: post.caption || '',
-                  attached_media: attachedMedia,
-                  access_token: token
-                })
-              }).then(r => r.json());
-            })
-            .then(data => {
-              if (!data) return; // already handled error above
-              if (data.id) {
-                post.status = 'published';
-                post.publishedId = data.id;
-                renderPosts();
-                logMessage(`[FB SUCCESS] ផុសរូបភាព ${images.length} ចំនួន ក្នុង Post តែមួយ! ID: ${data.id}`, 'success');
-              } else { handleApiError(data, '/feed multi-photo'); }
-            })
-            .catch(err => { post.status = 'draft'; renderPosts(); logMessage(`[FB NETWORK ERROR] ${err.message}`, 'error'); });
-        }
-
-      } else {
-        // ── Text-only post ──
-        fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(pageId)}/feed`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: post.caption || '', access_token: token })
-        })
-          .then(r => r.json())
-          .then(data => {
-            if (data.id) {
-              post.status = 'published'; post.publishedId = data.id; renderPosts();
-              logMessage(`[FB SUCCESS] ផុស Text Post បានជោគជ័យ! Post ID: ${data.id}`, 'success');
-            } else { handleApiError(data, '/feed text'); }
-          })
-          .catch(err => { post.status = 'draft'; renderPosts(); logMessage(`[FB NETWORK ERROR] ${err.message}`, 'error'); });
+    if (isDataUrl) {
+      const blob = dataURItoBlob(imgSrc);
+      if (!blob) {
+        throw new Error('រូបភាពមានបញ្ហា មិនអាចប្រែក្លាយជា Format រូបភាពបានទេ!');
       }
-      return;
+      const ext = getExtensionFromMime(blob.type);
+      const fd = new FormData();
+      fd.append('source', blob, `photo.${ext}`);
+      fd.append('published', 'false');
+      if (includeTemporary) fd.append('temporary', 'true');
+      fd.append('access_token', token);
+      const res = await fetch(endpoint, { method: 'POST', body: fd });
+      data = await res.json();
+    } else {
+      const params = new URLSearchParams();
+      params.append('url', imgSrc);
+      params.append('published', 'false');
+      if (includeTemporary) params.append('temporary', 'true');
+      params.append('access_token', token);
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: params.toString()
+      });
+      data = await res.json();
     }
 
-    // Offline Simulation Mode Fallback
-    setTimeout(() => {
-      const fakeFbPostId = '1000' + Math.floor(Math.random() * 1000000000);
-      post.status = 'published';
-      post.publishedId = fakeFbPostId;
-      renderPosts();
-      logMessage(`[SIMULATION SUCCESS] ផុសបានជោគជ័យ (Simulation Mode Active)! Post ID: ${fakeFbPostId}`, 'success');
+    // Fallback: if Graph API rejects `temporary=true` on a specific page/version, retry cleanly without it
+    if (includeTemporary && data && data.error && /temporary/i.test(data.error.message || '')) {
+      return uploadPhotoUnpublished(imgSrc, pageId, token, false);
+    }
+    return data;
+  };
 
-      if (DOM.autoShareToGroups.checked && post.targetGroups && post.targetGroups.length > 0) {
-        post.targetGroups.forEach(groupId => {
-          const group = state.destinations.find(d => d.id === groupId);
-          const groupName = group ? group.name : groupId;
-          logMessage(`[AUTO-SHARE] បាន Share Post (${fakeFbPostId}) ចូលទៅកាន់ Group: ${groupName}`, 'success');
-        });
+  // Verify the newly created post on Facebook Graph API and fetch its real permalink_url + is_published status
+  const verifyFacebookPost = async (createdId, pageId, token, mode) => {
+    const fallbackUrl = mode === 'fb_draft'
+      ? `https://business.facebook.com/latest/posts/draft_posts?asset_id=${encodeURIComponent(pageId)}`
+      : (mode === 'fb_scheduled'
+        ? `https://business.facebook.com/latest/posts/scheduled_posts?asset_id=${encodeURIComponent(pageId)}`
+        : `https://www.facebook.com/${encodeURIComponent(createdId)}`);
+
+    try {
+      const verifyUrl = `${FB_GRAPH_BASE}/${encodeURIComponent(createdId)}?fields=id,is_published,scheduled_publish_time,permalink_url,status_type&access_token=${encodeURIComponent(token)}`;
+      const res = await fetch(verifyUrl);
+      const data = await res.json();
+      if (data && data.id && !data.error) {
+        return {
+          ok: true,
+          is_published: typeof data.is_published === 'boolean' ? data.is_published : (mode === 'public'),
+          permalink_url: (mode === 'public' && data.permalink_url) ? data.permalink_url : fallbackUrl,
+          scheduled_publish_time: data.scheduled_publish_time || null
+        };
       }
-    }, 1200);
+    } catch (err) {
+      console.warn('Post verify check skipped:', err);
+    }
+    return {
+      ok: false,
+      is_published: mode === 'public',
+      permalink_url: fallbackUrl,
+      scheduled_publish_time: null
+    };
+  };
+
+  // Resolve ALL selected target Facebook Pages (reads checkboxes in Section 3 + resolves each Page's real Access Token)
+  const resolveSelectedPublishTargets = () => {
+    const pagesDataList = Array.isArray(state.settings.pagesData) ? state.settings.pagesData : [];
+    const savedPagesList = Array.isArray(state.savedPages) ? state.savedPages : [];
+
+    const findTokenForPage = (pageId) => {
+      const idStr = String(pageId || '').trim();
+      const destObj = state.destinations.find(d => String(d.id) === idStr && d.access_token);
+      if (destObj && destObj.access_token) return destObj.access_token.trim();
+      const pdObj = pagesDataList.find(p => String(p.id) === idStr && p.access_token);
+      if (pdObj && pdObj.access_token) return pdObj.access_token.trim();
+      const spObj = savedPagesList.find(p => String(p.pageId) === idStr && p.token);
+      if (spObj && spObj.token) return spObj.token.trim();
+      if (String(state.settings.pageId || '').trim() === idStr && state.settings.token) {
+        return state.settings.token.trim();
+      }
+      return '';
+    };
+
+    const allPageDestinations = state.destinations.filter(d => d.type === 'page');
+    const selectedPageDestinations = allPageDestinations.filter(d => d.selected);
+
+    // Real non-demo pages present in Section 3
+    const realSelected = selectedPageDestinations
+      .filter(d => /^\d+$/.test(String(d.id)))
+      .map(d => ({
+        pageId: String(d.id),
+        pageName: d.name || `Page ${d.id}`,
+        token: findTokenForPage(d.id)
+      }));
+
+    if (realSelected.length > 0) {
+      return { targets: realSelected, hasAnyRealPagesInList: true };
+    }
+
+    const hasAnyRealPagesInList = allPageDestinations.some(d => /^\d+$/.test(String(d.id)));
+    if (hasAnyRealPagesInList) {
+      // User has real Pages in Section 3, but explicitly unchecked ALL of them!
+      return { targets: [], hasAnyRealPagesInList: true };
+    }
+
+    // Fallback: single active Page from Settings modal (when user pasted 1 Page Token directly without list)
+    const fallbackPageId = (state.settings.pageId || '').trim();
+    const fallbackToken = (state.settings.token || '').trim();
+    if (fallbackPageId && /^\d+$/.test(fallbackPageId) && fallbackToken) {
+      const fallbackName = (state.settings.tokenDiagnostics && state.settings.tokenDiagnostics.pageName)
+        ? state.settings.tokenDiagnostics.pageName
+        : `Page ${fallbackPageId}`;
+      return {
+        targets: [{ pageId: fallbackPageId, pageName: fallbackName, token: fallbackToken }],
+        hasAnyRealPagesInList: false
+      };
+    }
+
+    return { targets: [], hasAnyRealPagesInList: false };
+  };
+
+  // Publish one post to ONE specific Facebook Page (uploads photos per-Page with that Page's own Access Token!)
+  const publishPostToSinglePage = async ({ mode, modeLabel, pageId, pageName, token, trimmedCaption, images, scheduledUnix, postNumber }) => {
+    logMessage(`[REAL API • ${modeLabel}] Post #${postNumber} ➜ "${pageName}" (ID: ${pageId})...`, 'info');
+    try {
+      // Step A: Upload all images sequentially to THIS target Page as unpublished temporary assets
+      const attachedMedia = [];
+      if (images.length > 0) {
+        for (let i = 0; i < images.length; i++) {
+          logMessage(`[MEDIA • ${pageName}] Upload រូបទី ${i + 1}/${images.length}...`, 'info');
+          const resObj = await uploadPhotoUnpublished(images[i], pageId, token);
+          if (!resObj || resObj.error || !resObj.id) {
+            const errObj = resObj && resObj.error
+              ? resObj.error
+              : { message: `Upload រូបភាពទី ${i + 1} បរាជ័យ` };
+            throw new Error(formatFbApiError(errObj));
+          }
+          attachedMedia.push({ media_fbid: resObj.id });
+        }
+      }
+
+      // Step B: Create the Page Feed Post using canonical form-urlencoded format
+      const buildFeedParams = (includeUnpublishedType = true) => {
+        const params = new URLSearchParams();
+        params.append('access_token', token);
+        if (trimmedCaption) {
+          params.append('message', trimmedCaption);
+        }
+        attachedMedia.forEach((mediaObj, idx) => {
+          params.append(`attached_media[${idx}]`, JSON.stringify(mediaObj));
+        });
+
+        if (mode === 'public') {
+          params.append('published', 'true');
+        } else if (mode === 'fb_draft') {
+          params.append('published', 'false');
+          params.append('unpublished_content_type', 'DRAFT');
+        } else if (mode === 'fb_scheduled') {
+          params.append('published', 'false');
+          params.append('scheduled_publish_time', String(scheduledUnix));
+          if (includeUnpublishedType) {
+            params.append('unpublished_content_type', 'SCHEDULED');
+          }
+        }
+        return params;
+      };
+
+      const sendFeedRequest = async (includeUnpublishedType = true) => {
+        const res = await fetch(`${FB_GRAPH_BASE}/${encodeURIComponent(pageId)}/feed`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: buildFeedParams(includeUnpublishedType).toString()
+        });
+        return res.json();
+      };
+
+      let feedData = await sendFeedRequest(true);
+      if (mode === 'fb_scheduled' && feedData && feedData.error && /unpublished_content_type/i.test(feedData.error.message || '')) {
+        feedData = await sendFeedRequest(false);
+      }
+
+      if (!feedData || feedData.error || !feedData.id) {
+        throw new Error(formatFbApiError(feedData && feedData.error ? feedData.error : { message: 'Facebook API មិនបានបញ្ជូន Post ID មកវិញទេ' }));
+      }
+
+      // Step C: Verify created Post on Facebook to confirm actual published state & permalink_url
+      const verified = await verifyFacebookPost(feedData.id, pageId, token, mode);
+      logMessage(`[FB SUCCESS • ${modeLabel}] "${pageName}" ជោគជ័យ! ID: ${feedData.id} | ${verified.permalink_url}`, 'success');
+      if (mode === 'public' && verified.is_published === false) {
+        logMessage(`[VISIBILITY WARNING • ${pageName}] Facebook រាយការណ៍ is_published=false! សូមពិនិត្យ Meta Business Suite ឬ Live Mode។`, 'warning');
+      }
+
+      return {
+        pageId,
+        pageName,
+        ok: true,
+        id: feedData.id,
+        permalink: verified.permalink_url,
+        is_published: verified.is_published,
+        mode,
+        isSimulated: false,
+        error: null
+      };
+    } catch (err) {
+      const errMsg = err && err.message ? err.message : 'Network / API Error';
+      logMessage(`[FB ERROR • ${pageName}] ${errMsg}`, 'error');
+      return {
+        pageId,
+        pageName,
+        ok: false,
+        id: null,
+        permalink: null,
+        is_published: false,
+        mode,
+        isSimulated: false,
+        error: errMsg
+      };
+    }
+  };
+
+  // Unified Multi-Page Publishing Engine: Supports Public ('public'), Facebook Draft ('fb_draft'), and Facebook Native Schedule ('fb_scheduled')
+  const executePublishPost = async (post, mode = 'public') => {
+    const postNumber = state.posts.indexOf(post) + 1;
+    const modeLabel = mode === 'fb_draft'
+      ? 'Facebook Draft'
+      : (mode === 'fb_scheduled' ? 'Facebook Native Schedule' : 'Public Feed');
+
+    // 1. Validate Post Content
+    const trimmedCaption = (post.caption || '').trim();
+    const images = Array.isArray(post.images) ? post.images.filter(Boolean) : [];
+    if (!trimmedCaption && images.length === 0) {
+      const msg = 'Post ទទេ! សូមបញ្ចូល Caption ឬ រូបភាពយ៉ាងតិច ១ មុននឹងផ្ញើទៅ Facebook។';
+      mutateState(() => { post.lastError = msg; post.pageResults = []; }, { renderPosts: true });
+      logMessage(`[VALIDATION] Post #${postNumber}: ${msg}`, 'error');
+      return false;
+    }
+
+    // 2. Validate Facebook Scheduled Time Window (10 minutes to 30 days in the future)
+    let scheduledUnix = null;
+    if (mode === 'fb_scheduled') {
+      if (!post.scheduledTime) {
+        const msg = 'សូមជ្រើសរើសថ្ងៃ និងម៉ោង Schedule លើ Post នេះជាមុនសិន!';
+        mutateState(() => { post.lastError = msg; post.pageResults = []; }, { renderPosts: true });
+        logMessage(`[SCHEDULE ERROR] Post #${postNumber}: ${msg}`, 'error');
+        return false;
+      }
+      const scheduledMs = new Date(post.scheduledTime).getTime();
+      if (Number.isNaN(scheduledMs)) {
+        const msg = 'ទម្រង់ថ្ងៃ/ម៉ោង Schedule មិនត្រឹមត្រូវ!';
+        mutateState(() => { post.lastError = msg; post.pageResults = []; }, { renderPosts: true });
+        logMessage(`[SCHEDULE ERROR] Post #${postNumber}: ${msg}`, 'error');
+        return false;
+      }
+      const diffSec = Math.floor((scheduledMs - Date.now()) / 1000);
+      if (diffSec < 630) {
+        const minsLeft = Math.max(0, Math.floor(diffSec / 60));
+        const minValidDate = new Date(Date.now() + 15 * 60000);
+        const minStr = minValidDate.toLocaleTimeString('km-KH', { hour: '2-digit', minute: '2-digit' });
+        const msg = `ម៉ោង Schedule ត្រូវនៅអនាគតយ៉ាងតិច ១០ នាទីពីពេលឥឡូវ (បច្ចុប្បន្ននៅសល់តែ ${minsLeft} នាទី)! សូមកែម៉ោងយ៉ាងតិចចាប់ពី ${minStr} ឡើងទៅ។`;
+        mutateState(() => { post.lastError = msg; post.pageResults = []; }, { renderPosts: true });
+        logMessage(`[SCHEDULE ERROR] Post #${postNumber}: ${msg}`, 'error');
+        return false;
+      }
+      if (diffSec > 30 * 24 * 3600) {
+        const msg = 'ម៉ោង Schedule លើស ៣០ ថ្ងៃ! Facebook អនុញ្ញាតឱ្យកំណត់ម៉ោងក្នុងចន្លោះ ១០ នាទី ដល់ ៣០ ថ្ងៃប៉ុណ្ណោះ។';
+        mutateState(() => { post.lastError = msg; post.pageResults = []; }, { renderPosts: true });
+        logMessage(`[SCHEDULE ERROR] Post #${postNumber}: ${msg}`, 'error');
+        return false;
+      }
+      scheduledUnix = Math.floor(scheduledMs / 1000);
+    }
+
+    // 3. Explicit Simulation Mode (simulates ALL checked Pages cleanly!)
+    if (state.settings.useSimulation) {
+      const simPages = state.destinations.filter(d => d.type === 'page' && d.selected);
+      const targets = simPages.length > 0 ? simPages : [{ id: 'demo_page', name: 'Demo Page' }];
+      mutateState(() => {
+        post.status = 'publishing';
+        post.lastError = null;
+        post.pageResults = [];
+      }, { renderPosts: true });
+      logMessage(`[SIMULATION] កំពុងសាកល្បង ${modeLabel} សម្រាប់ Post #${postNumber} ➜ ${targets.length} Page(s)...`, 'info');
+
+      await new Promise(resolve => setTimeout(resolve, 650));
+      const simResults = targets.map(t => ({
+        pageId: t.id,
+        pageName: t.name,
+        ok: true,
+        id: 'SIM_' + Math.floor(100000000 + Math.random() * 900000000),
+        permalink: null,
+        is_published: mode === 'public',
+        mode,
+        isSimulated: true,
+        error: null
+      }));
+      mutateState(() => {
+        post.status = mode === 'public' ? 'published' : mode;
+        post.publishedId = simResults[0].id;
+        post.fbPermalink = null;
+        post.fbPostMode = mode;
+        post.fbIsPublished = (mode === 'public');
+        post.pageResults = simResults;
+        post.isSimulated = true;
+        post.lastError = null;
+      }, { renderPosts: true });
+
+      logMessage(`[SIMULATION SUCCESS] ${modeLabel} ទៅកាន់ ${simResults.length} Page(s) (សាកល្បងក្នុង Browser — មិនផ្ញើទៅ FB ពិត)`, 'warning');
+      return true;
+    }
+
+    // 4. Real Mode Multi-Page Target Resolution & Strict Credential Guard
+    const { targets, hasAnyRealPagesInList } = resolveSelectedPublishTargets();
+
+    if (targets.length === 0) {
+      if (hasAnyRealPagesInList) {
+        const msg = 'សូមធីកជ្រើសរើស Facebook Page យ៉ាងតិច ១ នៅប្រអប់លេខ ៣ ខាងឆ្វេង មុននឹងផុស!';
+        mutateState(() => { post.lastError = msg; post.pageResults = []; }, { renderPosts: true });
+        logMessage(`[SELECT PAGE] Post #${postNumber}: ${msg}`, 'error');
+        return false;
+      }
+      const msg = 'មិនទាន់មាន Page Access Token ពិតទេ! សូមបើក "FB Token API" រួចភ្ជាប់ Token ពិត ឬបើក Simulation Mode បើចង់សាកល្បង។';
+      mutateState(() => { post.lastError = msg; post.pageResults = []; }, { renderPosts: true });
+      logMessage(`[AUTH REQUIRED] Post #${postNumber}: ${msg}`, 'error');
+      DOM.settingsModal.classList.add('active');
+      return false;
+    }
+
+    const validTargets = targets.filter(t => t.token && !t.token.startsWith('EAAG_DEMO_') && /^\d+$/.test(t.pageId));
+    if (validTargets.length === 0) {
+      const msg = 'Page ដែលបានជ្រើសរើសមិនទាន់មាន Page Access Token ពិតទេ! សូមចុច "🔄 ទាញ Pages" ឬភ្ជាប់ Token ថ្មីក្នុង "FB Token API"។';
+      mutateState(() => { post.lastError = msg; post.pageResults = []; }, { renderPosts: true });
+      logMessage(`[TOKEN REQUIRED] Post #${postNumber}: ${msg}`, 'error');
+      DOM.settingsModal.classList.add('active');
+      return false;
+    }
+
+    // 5. Execute Real Multi-Page Publishing Sequentially across EVERY checked Page!
+    mutateState(() => {
+      post.status = 'publishing';
+      post.lastError = null;
+      post.pageResults = [];
+    }, { renderPosts: true });
+    logMessage(`[MULTI-PAGE • ${modeLabel}] កំពុងផ្ញើ Post #${postNumber} ទៅកាន់ ${validTargets.length} Facebook Page(s)...`, 'info');
+
+    const results = [];
+    for (let idx = 0; idx < validTargets.length; idx++) {
+      const target = validTargets[idx];
+      const pageRes = await publishPostToSinglePage({
+        mode,
+        modeLabel,
+        pageId: target.pageId,
+        pageName: target.pageName,
+        token: target.token,
+        trimmedCaption,
+        images,
+        scheduledUnix,
+        postNumber
+      });
+      results.push(pageRes);
+
+      // Live progressive update on card after each Page completes
+      mutateState(() => {
+        post.pageResults = [...results];
+      }, { renderPosts: true });
+
+      if (idx < validTargets.length - 1) {
+        await new Promise(r => setTimeout(r, 250));
+      }
+    }
+
+    const firstOk = results.find(r => r.ok);
+    const okCount = results.filter(r => r.ok).length;
+    const nextStatus = firstOk ? (mode === 'public' ? 'published' : mode) : 'failed';
+
+    mutateState(() => {
+      post.status = nextStatus;
+      post.pageResults = results;
+      post.publishedId = firstOk ? firstOk.id : null;
+      post.fbPermalink = firstOk ? firstOk.permalink : null;
+      post.fbPostMode = mode;
+      post.fbIsPublished = firstOk ? firstOk.is_published : false;
+      post.isSimulated = false;
+      post.lastError = firstOk ? null : (results[0] && results[0].error ? results[0].error : 'ផុសបរាជ័យ');
+    }, { renderPosts: true });
+
+    logMessage(
+      `[MULTI-PAGE DONE • ${modeLabel}] Post #${postNumber}: ជោគជ័យ ${okCount} / ${results.length} Pages`,
+      okCount === results.length ? 'success' : (okCount > 0 ? 'warning' : 'error')
+    );
+    return okCount > 0;
   };
 
   // Scheduler Loop Engine
@@ -1154,8 +1792,40 @@ document.addEventListener('DOMContentLoaded', () => {
       handleBulkUploadFiles(e.dataTransfer.files);
     });
 
+    // Quick Create Text Post Button
+    if (DOM.btnCreateTextPost) {
+      DOM.btnCreateTextPost.addEventListener('click', createBlankTextPost);
+    }
+
+    // Profile Badge in Header -> quick-open FB Token Settings
+    const headerProfileBadge = document.getElementById('fbProfileBadge');
+    if (headerProfileBadge) {
+      headerProfileBadge.addEventListener('click', () => DOM.settingsModal.classList.add('active'));
+    }
+
     // Auto-Schedule Button
     DOM.btnApplyAutoSchedule.addEventListener('click', calculateAutoSchedules);
+
+    // Push All Scheduled Posts directly to Facebook Native Schedule
+    if (DOM.btnPushAllNativeSchedule) {
+      DOM.btnPushAllNativeSchedule.addEventListener('click', async () => {
+        const targets = state.posts.filter(p => p.status !== 'published' && p.status !== 'fb_scheduled' && p.scheduledTime);
+        if (targets.length === 0) {
+          alert('គ្មាន Post ដែលត្រូវផ្ញើទៅ Facebook Schedule ទេ! សូមចុច "កំណត់ម៉ោងលើ Posts ទាំងអស់" ជាមុនសិន។');
+          return;
+        }
+        logMessage(`[FB NATIVE SCHEDULE ALL] កំពុងផ្ញើ Posts ចំនួន ${targets.length} ទៅកាន់ Facebook Schedule ផ្ទាល់...`, 'info');
+        let okCount = 0;
+        for (const post of targets) {
+          const ok = await executePublishPost(post, 'fb_scheduled');
+          if (ok) okCount++;
+          if (targets.length > 1) {
+            await new Promise(r => setTimeout(r, 350));
+          }
+        }
+        logMessage(`[FB NATIVE SCHEDULE COMPLETE] ជោគជ័យ ${okCount} / ${targets.length} Posts`, okCount === targets.length ? 'success' : 'warning');
+      });
+    }
 
     // Global Caption Apply Button
     DOM.btnApplyGlobalCaption.addEventListener('click', () => {
@@ -1197,18 +1867,56 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
 
-    DOM.btnPublishSelected.addEventListener('click', () => {
-      const selected = state.posts.filter(p => p.selected);
-      if (selected.length === 0) return alert('សូមជ្រើសរើស Post មុននឹងផុស!');
-      selected.forEach(post => executePublishPost(post));
-    });
+    // Bulk Sequential Publisher (Public, FB Draft, FB Native Schedule) with Smart Fallback when 0 checked!
+    const runBulkPublish = async (mode) => {
+      if (state.posts.length === 0) {
+        alert('មិនទាន់មាន Post ទេ! សូម Upload រូបភាព ឬចុច "Demo" ជាមុនសិន។');
+        return;
+      }
+      const modeName = mode === 'fb_draft'
+        ? 'Facebook Drafts'
+        : (mode === 'fb_scheduled' ? 'Facebook Native Schedule' : 'Public Feed');
 
-    // Filter Tabs
+      let targets = state.posts.filter(p => p.selected);
+      if (targets.length === 0) {
+        const eligible = mode === 'public'
+          ? state.posts.filter(p => p.status !== 'published')
+          : state.posts.filter(p => p.status !== 'published' && p.status !== mode);
+        if (eligible.length === 0) {
+          alert(`Posts ទាំងអស់ត្រូវបានដំណើរការ (${modeName}) រួចរាល់ហើយ! សូមធីកជ្រើសរើស Post បើចង់ផុសម្តងទៀត។`);
+          return;
+        }
+        const okAll = confirm(`បងមិនទាន់បានធីកប្រអប់ Post ណាមួយទេ — តើបងចង់ផ្ញើ (${modeName}) លើ Posts ទាំងអស់ចំនួន ${eligible.length} តែម្តងទេ?\n\n(ឬចុច Cancel រួចចុចប៊ូតុង Public / Draft / Schedule លើកាត Post នីមួយៗផ្ទាល់!)`);
+        if (!okAll) return;
+        targets = eligible;
+      }
+
+      logMessage(`[BULK • ${modeName}] កំពុងដំណើរការចំនួន ${targets.length} Posts...`, 'info');
+      let okCount = 0;
+      for (const post of targets) {
+        const ok = await executePublishPost(post, mode);
+        if (ok) okCount++;
+        if (targets.length > 1) {
+          await new Promise(r => setTimeout(r, 350));
+        }
+      }
+      logMessage(`[BULK COMPLETE • ${modeName}] ជោគជ័យ ${okCount} / ${targets.length} Posts`, okCount === targets.length ? 'success' : 'warning');
+    };
+
+    if (DOM.btnDraftSelected) {
+      DOM.btnDraftSelected.addEventListener('click', () => runBulkPublish('fb_draft'));
+    }
+    if (DOM.btnScheduleSelected) {
+      DOM.btnScheduleSelected.addEventListener('click', () => runBulkPublish('fb_scheduled'));
+    }
+    DOM.btnPublishSelected.addEventListener('click', () => runBulkPublish('public'));
+
+    // Filter Tabs (use currentTarget so clicking inner count <span> works!)
     DOM.filterTabs.forEach(btn => {
       btn.addEventListener('click', (e) => {
         DOM.filterTabs.forEach(b => b.classList.remove('active'));
-        e.target.classList.add('active');
-        state.activeFilter = e.target.dataset.filter;
+        e.currentTarget.classList.add('active');
+        state.activeFilter = e.currentTarget.dataset.filter;
         renderPosts();
       });
     });
@@ -1272,6 +1980,44 @@ document.addEventListener('DOMContentLoaded', () => {
       logMessage('Logs cleared.', 'info');
     });
 
+    // Multi-Page Selector Quick Actions (Select All / Deselect All / Refresh Real Pages)
+    if (DOM.btnSelectAllPages) {
+      DOM.btnSelectAllPages.addEventListener('click', () => {
+        mutateState(s => {
+          s.destinations.forEach(d => {
+            if (d.type === 'page') d.selected = true;
+          });
+        }, { renderDestinations: true, renderPreview: true });
+        logMessage('✓ បានជ្រើសរើស Facebook Pages ទាំងអស់!', 'info');
+      });
+    }
+
+    if (DOM.btnDeselectAllPages) {
+      DOM.btnDeselectAllPages.addEventListener('click', () => {
+        mutateState(s => {
+          s.destinations.forEach(d => {
+            if (d.type === 'page') d.selected = false;
+          });
+        }, { renderDestinations: true, renderPreview: true });
+        logMessage('✕ បានដោះធីក Facebook Pages ទាំងអស់', 'info');
+      });
+    }
+
+    if (DOM.btnRefreshPagesList) {
+      DOM.btnRefreshPagesList.addEventListener('click', () => {
+        const refreshToken = (state.settings.userToken || '').trim()
+          || (window.LOCAL_FB_CONFIG && window.LOCAL_FB_CONFIG.token ? window.LOCAL_FB_CONFIG.token.trim() : '')
+          || (DOM.tokenInput ? DOM.tokenInput.value.trim() : '');
+        if (!refreshToken) {
+          DOM.settingsModal.classList.add('active');
+          logMessage('⚠️ សូមភ្ជាប់ Token ជាមុនសិនដើម្បីទាញបញ្ជី Pages!', 'warning');
+          return;
+        }
+        logMessage('🔄 កំពុងទាញបញ្ជី Facebook Pages ឡើងវិញ...', 'info');
+        inspectAndConnectToken(refreshToken, state.settings.pageId);
+      });
+    }
+
     // Modal Controls
     DOM.btnSettings.addEventListener('click', () => DOM.settingsModal.classList.add('active'));
     DOM.btnManageGroups.addEventListener('click', () => DOM.groupManagerModal.classList.add('active'));
@@ -1324,13 +2070,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Save Settings
     DOM.btnSaveSettings.addEventListener('click', () => {
-      if (DOM.fbAppIdInput) state.settings.appId = DOM.fbAppIdInput.value.trim();
-      state.settings.token = DOM.tokenInput.value;
-      state.settings.pageId = DOM.pageIdInput.value;
-      state.settings.useSimulation = DOM.useSimulationMode.checked;
-      saveStateToLocalStorage();
+      mutateState(s => {
+        if (DOM.fbAppIdInput) s.settings.appId = DOM.fbAppIdInput.value.trim();
+        s.settings.token = DOM.tokenInput.value.trim();
+        s.settings.pageId = DOM.pageIdInput.value.trim();
+        s.settings.useSimulation = DOM.useSimulationMode.checked;
+      });
+      if (state.settings.useSimulation) {
+        DOM.tokenStatusText.textContent = '🧪 Simulation Mode Active (ផុសសាកល្បងក្នុង Browser — មិនផ្ញើទៅ FB ពិត)';
+      } else if (state.settings.token && state.settings.pageId) {
+        DOM.tokenStatusText.textContent = `✅ Real API Mode — Page ID: ${state.settings.pageId}`;
+      } else {
+        DOM.tokenStatusText.textContent = '⚠️ Real API Mode — សូមបញ្ចូល Page Access Token & Page ID';
+      }
       DOM.settingsModal.classList.remove('active');
-      logMessage('បានរក្សាទុក Settings Facebook API ដោយជោគជ័យ', 'success');
+      logMessage(`បានរក្សាទុក Settings (${state.settings.useSimulation ? 'Simulation Mode' : 'Real Facebook API Mode'})`, 'success');
     });
 
     // Add New Target Group/Page in Modal
@@ -1350,11 +2104,77 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   // ================================================================
-  // FACEBOOK LOGIN MODULE
+  // FACEBOOK LOGIN, PAGE TOKEN EXCHANGE & DIAGNOSTICS MODULE
   // ================================================================
 
+  const FALLBACK_AVATAR_SVG = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="32" fill="#0866ff"/><text x="50%" y="55%" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-family="Arial,sans-serif" font-weight="700" font-size="26">FB</text></svg>'
+  );
+
+  // Render Live Token & Page Diagnostics Panel inside Settings Modal
+  const renderDiagnosticsBox = (diag) => {
+    const box = DOM.fbDiagnosticsBox;
+    if (!box) return;
+    if (!diag) {
+      box.style.display = 'none';
+      box.innerHTML = '';
+      return;
+    }
+
+    const levelClass = diag.status === 'ok' ? 'diag-ok' : (diag.status === 'warn' ? 'diag-warn' : 'diag-err');
+    const appIdForLink = diag.appId || state.settings.appId || '1133687009486708';
+    const pageIdForLink = diag.pageId || state.settings.pageId || '';
+
+    const linksHtml = `
+      <div class="fb-diag-links">
+        <a class="fb-diag-link" href="https://developers.facebook.com/apps/${encodeURIComponent(appIdForLink)}/settings/basic/" target="_blank" rel="noopener noreferrer">
+          ⚙️ ឆែក Live Mode លើ Meta App
+        </a>
+        ${pageIdForLink && /^\d+$/.test(pageIdForLink) ? `
+          <a class="fb-diag-link" href="https://business.facebook.com/latest/posts/published_posts?asset_id=${encodeURIComponent(pageIdForLink)}" target="_blank" rel="noopener noreferrer">
+            🌐 Published (MBS)
+          </a>
+          <a class="fb-diag-link" href="https://business.facebook.com/latest/posts/draft_posts?asset_id=${encodeURIComponent(pageIdForLink)}" target="_blank" rel="noopener noreferrer">
+            📝 Drafts (MBS)
+          </a>
+          <a class="fb-diag-link" href="https://business.facebook.com/latest/posts/scheduled_posts?asset_id=${encodeURIComponent(pageIdForLink)}" target="_blank" rel="noopener noreferrer">
+            ⏰ Scheduled (MBS)
+          </a>
+        ` : ''}
+      </div>
+    `;
+
+    const detailsHtml = (diag.notes || [])
+      .map(n => `<div style="margin-top:4px; color:var(--text-main);">• ${escapeHtml(n)}</div>`)
+      .join('');
+
+    box.className = `fb-diag-panel ${levelClass}`;
+    box.style.display = 'block';
+    box.innerHTML = `
+      <div style="font-weight:700; margin-bottom:4px;">${escapeHtml(diag.headline)}</div>
+      <div class="fb-diag-row">
+        <span style="color:var(--text-muted);">ប្រភេទ Token:</span>
+        <strong>${escapeHtml(diag.tokenTypeLabel || 'Unknown')}</strong>
+      </div>
+      ${diag.pageName ? `
+        <div class="fb-diag-row">
+          <span style="color:var(--text-muted);">Facebook Page:</span>
+          <strong>${escapeHtml(diag.pageName)} (${escapeHtml(diag.pageId || '-')})</strong>
+        </div>
+      ` : ''}
+      ${diag.appName ? `
+        <div class="fb-diag-row">
+          <span style="color:var(--text-muted);">Meta App:</span>
+          <strong>${escapeHtml(diag.appName)} (${escapeHtml(diag.appId || '-')})</strong>
+        </div>
+      ` : ''}
+      ${detailsHtml}
+      ${linksHtml}
+    `;
+  };
+
   // Update modal UI based on FB login state
-  const updateFBLoginUI = (userData, pagesData) => {
+  const updateFBLoginUI = (userData, pagesData, options = {}) => {
     const loggedOut = document.getElementById('fbLoginLoggedOut');
     const loggedIn  = document.getElementById('fbLoginLoggedIn');
     const modalAvatar  = document.getElementById('modalFbAvatar');
@@ -1373,14 +2193,19 @@ document.addEventListener('DOMContentLoaded', () => {
       loggedOut.style.display = 'none';
       loggedIn.style.display  = 'block';
 
-      const avatarUrl = `https://graph.facebook.com/${userData.id}/picture?type=normal`;
+      const isNumericId = userData.id && /^\d+$/.test(String(userData.id));
+      const avatarUrl = isNumericId
+        ? `${FB_GRAPH_BASE}/${encodeURIComponent(userData.id)}/picture?type=normal`
+        : FALLBACK_AVATAR_SVG;
       modalAvatar.src  = avatarUrl;
+      modalAvatar.onerror = () => { modalAvatar.src = FALLBACK_AVATAR_SVG; };
       modalName.textContent  = userData.name || '';
       modalEmail.textContent = userData.email || '';
 
       // Show profile badge in header
       profileBadge.style.display = 'flex';
       profileAvatar.src = avatarUrl;
+      profileAvatar.onerror = () => { profileAvatar.src = FALLBACK_AVATAR_SVG; };
       profileName.textContent = userData.name || '';
 
       // Populate page picker from pages
@@ -1394,72 +2219,288 @@ document.addEventListener('DOMContentLoaded', () => {
           pagePicker.appendChild(opt);
         });
 
-        // Auto-select first page
-        if (pagesData[0]) {
-          pagePicker.value = pagesData[0].id;
-          DOM.tokenInput.value = pagesData[0].access_token || '';
-          DOM.pageIdInput.value = pagesData[0].id;
-          state.settings.token = pagesData[0].access_token || '';
-          state.settings.pageId = pagesData[0].id;
-          state.settings.useSimulation = false;
-          DOM.useSimulationMode.checked = false;
-          DOM.tokenStatusText.textContent = `✅ Connected as ${userData.name} — Page: ${pagesData[0].name}`;
-          logMessage(`✅ Logged in as ${userData.name} — Token auto-filled from Page: ${pagesData[0].name}`, 'success');
+        const preferredPage = pagesData.find(p => p.id === (options.selectedPageId || state.settings.pageId)) || pagesData[0];
+        if (preferredPage) {
+          pagePicker.value = preferredPage.id;
+          DOM.tokenInput.value = preferredPage.access_token || '';
+          DOM.pageIdInput.value = preferredPage.id;
+          state.settings.token = preferredPage.access_token || '';
+          state.settings.pageId = preferredPage.id;
+          if (!options.preserveSimulation) {
+            const simFlag = !!options.forceSimulation;
+            state.settings.useSimulation = simFlag;
+            if (DOM.useSimulationMode) DOM.useSimulationMode.checked = simFlag;
+          }
+          DOM.tokenStatusText.textContent = state.settings.useSimulation
+            ? `🧪 Demo Simulation — Page: ${preferredPage.name}`
+            : `✅ Connected — Page: ${preferredPage.name} (ID: ${preferredPage.id})`;
+          if (!options.silent) {
+            logMessage(`✅ ភ្ជាប់ជោគជ័យ: ${userData.name} — Page: ${preferredPage.name}`, 'success');
+          }
         }
       } else {
         pagePicker.innerHTML = '<option value="">— គ្មាន Page ដែលបាន Admin —</option>';
-        DOM.tokenStatusText.textContent = `✅ Logged in as ${userData.name} — User token active`;
+        DOM.tokenStatusText.textContent = `⚠️ Connected as ${userData.name} — មិនទាន់មាន Page Access Token`;
       }
       saveStateToLocalStorage();
     } else {
       state.settings.userData = null;
       state.settings.pagesData = null;
-      // Logged out state
+      state.settings.tokenDiagnostics = null;
+      renderDiagnosticsBox(null);
       loggedOut.style.display = 'block';
       loggedIn.style.display  = 'none';
       profileBadge.style.display = 'none';
       pagePicker.innerHTML = '<option value="">— Login ជាមុន ដើម្បីមើលទំព័ររបស់អ្នក —</option>';
-      DOM.tokenStatusText.textContent = 'Offline Simulation Mode Active';
+      DOM.tokenStatusText.textContent = state.settings.useSimulation
+        ? '🧪 Simulation Mode Active'
+        : 'Real API Mode — សូមភ្ជាប់ Facebook ឬ បញ្ចូល Page Access Token';
       saveStateToLocalStorage();
     }
     refreshIcons();
   };
 
-  // Fetch user profile and pages after successful login
-  const fetchFBUserData = (accessToken) => {
-    // Fetch user profile
-    FB.api('/me', { fields: 'id,name,email', access_token: accessToken }, (userResp) => {
-      if (userResp.error) {
-        logMessage(`FB API Error: ${userResp.error.message}`, 'error');
-        return;
-      }
-      // Fetch managed pages
-      FB.api('/me/accounts', { access_token: accessToken }, (pagesResp) => {
-        const pages = (pagesResp && pagesResp.data) ? pagesResp.data : [];
-        updateFBLoginUI(userResp, pages);
+  // Smart Token Inspector & Auto Page-Token Exchange Engine
+  // Works with BOTH Page Access Tokens and User Access Tokens (automatically converts User Token -> Page Token!)
+  const inspectAndConnectToken = async (rawToken, preferredPageId = '') => {
+    const token = (rawToken || '').trim();
+    const prefId = (preferredPageId || '').trim();
 
-        // Also auto-populate destinations list with found pages
-        pages.forEach(page => {
-          const exists = state.destinations.find(d => d.id === page.id);
-          if (!exists) {
-            state.destinations.push({ id: page.id, name: page.name, type: 'page', selected: true });
-          }
-        });
-        renderDestinations();
-      });
+    if (!token) {
+      alert('សូមបញ្ចូល Access Token ជាមុនសិន!');
+      if (DOM.tokenInput) DOM.tokenInput.focus();
+      return null;
+    }
+
+    if (token.startsWith('EAAG_DEMO_')) {
+      const demoDiag = {
+        status: 'warn',
+        tokenType: 'demo',
+        tokenTypeLabel: '🧪 Demo Token (សម្រាប់ Simulation Mode តែប៉ុណ្ណោះ)',
+        headline: '⚠️ នេះជា Demo Token មិនមែន Facebook Token ពិតទេ',
+        notes: ['បើចង់ផុសសាកល្បង សូមធីក "ប្រើ Simulation Mode"។ បើចង់ផុសទៅ Facebook ពិត សូមដាក់ Page Access Token ពិត!']
+      };
+      renderDiagnosticsBox(demoDiag);
+      return demoDiag;
+    }
+
+    renderDiagnosticsBox({
+      status: 'warn',
+      tokenTypeLabel: 'កំពុងពិនិត្យ...',
+      headline: '🔍 កំពុងផ្ទៀងផ្ទាត់ Token ជាមួយ Facebook Graph API v20.0...',
+      notes: ['កំពុងឆែកប្រភេទ Token (Page Token vs User Token), Page ID និងសិទ្ធិផុស...']
     });
-  };
 
-  // Global callback used by FB SDK fbAsyncInit
-  window.handleFBStatusChange = (response) => {
-    if (response.status === 'connected') {
-      fetchFBUserData(response.authResponse.accessToken);
-    } else {
-      updateFBLoginUI(null, null);
+    try {
+      // Step 1: Identify token node & type using metadata=1 (NO email field so Page Tokens never fail!)
+      const [meRes, appRes] = await Promise.all([
+        fetch(`${FB_GRAPH_BASE}/me?metadata=1&fields=id,name&access_token=${encodeURIComponent(token)}`).then(r => r.json()),
+        fetch(`${FB_GRAPH_BASE}/app?fields=id,name&access_token=${encodeURIComponent(token)}`).then(r => r.json()).catch(() => null)
+      ]);
+
+      if (!meRes || meRes.error || !meRes.id) {
+        const errText = formatFbApiError(meRes && meRes.error ? meRes.error : { message: 'Token មិនត្រឹមត្រូវ ឬផុតកំណត់' });
+        const errDiag = {
+          status: 'err',
+          tokenType: 'invalid',
+          tokenTypeLabel: '❌ Token មិនត្រឹមត្រូវ / ផុតកំណត់',
+          headline: '❌ ការផ្ទៀងផ្ទាត់ Token បរាជ័យ',
+          notes: [errText]
+        };
+        state.settings.tokenDiagnostics = errDiag;
+        renderDiagnosticsBox(errDiag);
+        logMessage(`[TOKEN CHECK FAILED] ${errText}`, 'error');
+        return errDiag;
+      }
+
+      const appId = (appRes && !appRes.error && appRes.id) ? appRes.id : state.settings.appId;
+      const appName = (appRes && !appRes.error && appRes.name) ? appRes.name : '';
+      const nodeType = (meRes.metadata && meRes.metadata.type) ? String(meRes.metadata.type).toLowerCase() : '';
+
+      // CASE A: Direct PAGE Access Token
+      if (nodeType === 'page') {
+        const detectedPageId = meRes.id;
+        const detectedPageName = meRes.name || `Page ${detectedPageId}`;
+
+        // Probe read access on /scheduled_posts to confirm page management permissions
+        const probeRes = await fetch(`${FB_GRAPH_BASE}/${encodeURIComponent(detectedPageId)}/scheduled_posts?limit=1&access_token=${encodeURIComponent(token)}`)
+          .then(r => r.json())
+          .catch(() => null);
+
+        const notes = [];
+        let status = 'ok';
+        if (prefId && prefId !== detectedPageId && prefId !== 'custom_page') {
+          notes.push(`បានកែ Page ID ស្វ័យប្រវត្តិពី ${prefId} ➜ ${detectedPageId} ដើម្បីឱ្យត្រូវជាមួយ Page Token នេះ។`);
+        }
+        if (probeRes && probeRes.error) {
+          status = 'warn';
+          notes.push(`⚠️ ការសាកល្បងអាន Page Posts មានព្រមាន៖ ${formatFbApiError(probeRes.error)}`);
+        } else {
+          notes.push('✅ Page Access Token ត្រឹមត្រូវ និងអាចប្រើសម្រាប់ Public, FB Draft និង FB Schedule បាន!');
+        }
+        notes.push('💡 ចំណាំសំខាន់៖ បើផុស Public ជោគជ័យតែអ្នកផ្សេងមើលអត់ឃើញ សូមចុច "ឆែក Live Mode លើ Meta App" ខាងក្រោមដើម្បីប្រាកដថា App មិននៅ Development Mode។');
+
+        const diag = {
+          status,
+          tokenType: 'page',
+          tokenTypeLabel: '✅ Page Access Token (ត្រឹមត្រូវ)',
+          headline: status === 'ok' ? '✅ រួចរាល់សម្រាប់ផុសទៅ Facebook Page!' : '⚠️ Page Token ភ្ជាប់បាន តែមានព្រមានសិទ្ធិ',
+          pageId: detectedPageId,
+          pageName: detectedPageName,
+          appId,
+          appName,
+          notes
+        };
+
+        state.settings.token = token;
+        state.settings.pageId = detectedPageId;
+        state.settings.useSimulation = false;
+        state.settings.tokenDiagnostics = diag;
+        if (DOM.useSimulationMode) DOM.useSimulationMode.checked = false;
+
+        updateFBLoginUI(
+          { id: detectedPageId, name: detectedPageName, email: 'Page Access Token Active' },
+          [{ id: detectedPageId, name: detectedPageName, access_token: token }],
+          { selectedPageId: detectedPageId }
+        );
+
+        syncRealPagesToDestinations([{ id: detectedPageId, name: detectedPageName, access_token: token }]);
+        renderDiagnosticsBox(diag);
+        saveStateToLocalStorage();
+        return diag;
+      }
+
+      // CASE B: USER Access Token → Inspect permissions & auto-exchange to ALL Page Access Tokens!
+      const [permRes, acctsRes] = await Promise.all([
+        fetch(`${FB_GRAPH_BASE}/me/permissions?access_token=${encodeURIComponent(token)}`).then(r => r.json()).catch(() => ({})),
+        fetch(`${FB_GRAPH_BASE}/me/accounts?fields=id,name,access_token,tasks&limit=100&access_token=${encodeURIComponent(token)}`).then(r => r.json()).catch(() => ({}))
+      ]);
+
+      const grantedPerms = (permRes && Array.isArray(permRes.data))
+        ? permRes.data.filter(p => p.status === 'granted').map(p => p.permission)
+        : [];
+      const requiredPerms = ['pages_show_list', 'pages_manage_posts', 'pages_read_engagement'];
+      const missingPerms = requiredPerms.filter(p => !grantedPerms.includes(p));
+
+      let pages = (acctsRes && Array.isArray(acctsRes.data)) ? acctsRes.data.filter(p => p.access_token) : [];
+
+      // Fallback: if /me/accounts is empty but user typed a Page ID, try direct page token exchange
+      if (pages.length === 0 && prefId && /^\d+$/.test(prefId)) {
+        const directPage = await fetch(`${FB_GRAPH_BASE}/${encodeURIComponent(prefId)}?fields=id,name,access_token&access_token=${encodeURIComponent(token)}`)
+          .then(r => r.json())
+          .catch(() => null);
+        if (directPage && directPage.access_token) {
+          pages = [{ id: directPage.id || prefId, name: directPage.name || `Page ${prefId}`, access_token: directPage.access_token }];
+        }
+      }
+
+      if (pages.length > 0) {
+        const chosen = pages.find(p => p.id === prefId) || pages[0];
+        const hasCreateTask = !Array.isArray(chosen.tasks) || chosen.tasks.includes('CREATE_CONTENT') || chosen.tasks.includes('MANAGE');
+        const notes = [
+          `✅ បានបម្លែង User Token (${meRes.name}) ➜ Page Access Token ស្វ័យប្រវត្តិ (រកឃើញ ${pages.length} Page)!`
+        ];
+        let status = 'ok';
+
+        if (missingPerms.length > 0) {
+          status = 'warn';
+          notes.push(`⚠️ ខ្វះសិទ្ធិ៖ ${missingPerms.join(', ')} (អាចធ្វើឱ្យផុស Public/Draft/Schedule ជាប់ Error #200)`);
+        } else {
+          notes.push('✅ មានសិទ្ធិគ្រប់គ្រាន់: pages_show_list, pages_manage_posts, pages_read_engagement');
+        }
+        if (!hasCreateTask) {
+          status = 'warn';
+          notes.push('⚠️ គណនីនេះមិនមានសិទ្ធិ CREATE_CONTENT លើ Page នេះទេ — សូមពិនិត្យតួនាទី Admin/Editor លើ Page។');
+        }
+        notes.push('💡 ចំណាំ៖ ត្រូវប្រាកដថា Meta App បើក "Live Mode" ដើម្បីឱ្យ Post Public មើលឃើញជាសាធារណៈ។');
+
+        const diag = {
+          status,
+          tokenType: 'page',
+          tokenTypeLabel: '✅ Page Access Token (បម្លែងពី User Token ស្វ័យប្រវត្តិ)',
+          headline: status === 'ok' ? '✅ ភ្ជាប់ និងបម្លែង Page Token ជោគជ័យ!' : '⚠️ ទាញបាន Page Token តែសូមពិនិត្យសិទ្ធិខាងក្រោម',
+          pageId: chosen.id,
+          pageName: chosen.name,
+          appId,
+          appName,
+          notes
+        };
+
+        state.settings.userToken = token;
+        state.settings.token = chosen.access_token;
+        state.settings.pageId = chosen.id;
+        state.settings.useSimulation = false;
+        state.settings.tokenDiagnostics = diag;
+        if (DOM.useSimulationMode) DOM.useSimulationMode.checked = false;
+
+        updateFBLoginUI(
+          { id: meRes.id, name: meRes.name, email: `Admin • ${pages.length} Page(s)` },
+          pages,
+          { selectedPageId: chosen.id }
+        );
+
+        // Replace fake demo targets with ALL real connected Pages (each with its own Page Access Token!)
+        syncRealPagesToDestinations(pages);
+        renderDiagnosticsBox(diag);
+        saveStateToLocalStorage();
+        logMessage(`✅ បានទាញយក Facebook Pages ទាំង ${pages.length} ចូលប្រអប់លេខ ៣ ដោយជោគជ័យ!`, 'success');
+        return diag;
+      }
+
+      // User Token has NO accessible Pages → Report clearly instead of silently saving broken User Token!
+      const notes = [
+        `Token នេះជា User Token របស់ "${meRes.name}" — មិនអាចទាញយក Page Access Token បានទេ។`,
+        missingPerms.length > 0
+          ? `សិទ្ធិដែលខ្វះ៖ ${missingPerms.join(', ')}`
+          : 'គណនីនេះមិនទាន់ជ្រើស Page ក្នុងពេលអនុញ្ញាតសិទ្ធិ ឬមិនមែនជា Admin លើ Page ណាមួយឡើយ។',
+        'វិធីដោះស្រាយលឿនបំផុត៖ នៅក្នុង Graph API Explorer ត្រង់ប្រអប់ "User or Page" សូមជ្រើសឈ្មោះ Page ផ្ទាល់ + បន្ថែមសិទ្ធិ pages_manage_posts & pages_read_engagement រួច Copy Page Token មកដាក់ទីនេះ!'
+      ];
+
+      const errDiag = {
+        status: 'err',
+        tokenType: 'user',
+        tokenTypeLabel: '❌ User Token (មិនមែន Page Token — ផុសអត់ចេញទេ!)',
+        headline: '❌ មិនអាចផុសជា Page បានទេដោយប្រើ User Token នេះ',
+        appId,
+        appName,
+        notes
+      };
+
+      state.settings.tokenDiagnostics = errDiag;
+      updateFBLoginUI({ id: meRes.id, name: meRes.name, email: 'User Token (No Page Token)' }, [], { preserveSimulation: true, silent: true });
+      renderDiagnosticsBox(errDiag);
+      saveStateToLocalStorage();
+      logMessage(`[TOKEN ERROR] Token ជា User Token គ្មាន Page Access Token — ខ្វះសិទ្ធិ: ${missingPerms.join(', ') || 'Page access'}`, 'error');
+      return errDiag;
+    } catch (err) {
+      const errDiag = {
+        status: 'err',
+        tokenType: 'error',
+        tokenTypeLabel: '❌ Network Error',
+        headline: '❌ មិនអាចភ្ជាប់ទៅ Facebook Graph API បានទេ',
+        notes: [err && err.message ? err.message : 'សូមពិនិត្យ Internet Connection របស់អ្នក']
+      };
+      renderDiagnosticsBox(errDiag);
+      logMessage(`[TOKEN NETWORK ERROR] ${err.message}`, 'error');
+      return errDiag;
     }
   };
 
-  // Page picker change → auto-fill token for selected page
+  // Global callback used by FB SDK fbAsyncInit (NEVER wipes a saved direct Page Token!)
+  window.handleFBStatusChange = (response) => {
+    if (response && response.status === 'connected' && response.authResponse && response.authResponse.accessToken) {
+      if (!state.settings.token || state.settings.token.startsWith('EAAG_DEMO_')) {
+        inspectAndConnectToken(response.authResponse.accessToken, state.settings.pageId);
+      }
+    } else {
+      // Preserve saved direct Page Token across page reloads!
+      if (!state.settings.token) {
+        updateFBLoginUI(null, null);
+      }
+    }
+  };
+
+  // Page picker change → auto-fill token for selected page and update diagnostics
   const pagePicker = document.getElementById('pagePickerSelect');
   if (pagePicker) {
     pagePicker.addEventListener('change', () => {
@@ -1469,12 +2510,16 @@ document.addEventListener('DOMContentLoaded', () => {
         DOM.pageIdInput.value = selected.value;
         state.settings.token  = selected.dataset.token;
         state.settings.pageId = selected.value;
-        logMessage(`Page switched to: ${selected.textContent}`, 'info');
+        DOM.tokenStatusText.textContent = state.settings.useSimulation
+          ? `🧪 Demo Simulation — Page: ${selected.textContent}`
+          : `✅ Active Page: ${selected.textContent} (ID: ${selected.value})`;
+        saveStateToLocalStorage();
+        logMessage(`បានប្តូរទៅ Page: ${selected.textContent} (${selected.value})`, 'info');
       }
     });
   }
 
-  // Setup FB Login Button, Demo Login, and Logout Button
+  // Setup FB Login Button, Token Verify, Demo Login, and Logout Button
   const setupFBLoginButtons = () => {
     const appIdNotice = document.getElementById('appIdWarningNotice');
 
@@ -1495,12 +2540,11 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
-    // ---- Real FB OAuth Login Button ----
+    // ---- Real FB OAuth Login Button (with FULL Page Publishing Scopes!) ----
     document.getElementById('btnFBLogin').addEventListener('click', () => {
       const inputAppId = DOM.fbAppIdInput ? DOM.fbAppIdInput.value.trim() : '';
       const activeAppId = inputAppId || window.FB_APP_ID;
 
-      // Strict validation: App ID must exist and not be '0' or default string
       if (!activeAppId || activeAppId === '0' || activeAppId.length < 5) {
         if (appIdNotice) appIdNotice.style.display = 'block';
         if (DOM.fbAppIdInput) {
@@ -1515,7 +2559,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (DOM.fbAppIdInput) DOM.fbAppIdInput.style.borderColor = 'var(--border-color)';
 
       if (!window.FB) {
-        alert('Facebook SDK មិនទាន់ Load ទេ! សូមពិនិត្យមើល Internet របស់អ្នក រួចព្យាយាមម្ដងទៀត។');
+        alert('Facebook SDK មិនទាន់ Load ទេ! សូមពិនិត្យ Internet ឬបញ្ចូល Page Access Token ដោយផ្ទាល់នៅខាងក្រោម។');
         return;
       }
 
@@ -1526,117 +2570,120 @@ document.addEventListener('DOMContentLoaded', () => {
         console.warn('FB Init:', err);
       }
 
-      logMessage('កំពុងភ្ជាប់ទៅកាន់ Facebook OAuth...', 'info');
+      logMessage('កំពុងភ្ជាប់ Facebook OAuth (សុំសិទ្ធិ pages_show_list, pages_manage_posts, pages_read_engagement)...', 'info');
 
       FB.login((response) => {
-        if (response && response.authResponse) {
-          const userToken = response.authResponse.accessToken;
-          logMessage('Facebook Login successful! Auto-fetching Page Token...', 'success');
-
-          // Step 1: Get user profile
-          fetch(`https://graph.facebook.com/v20.0/me?fields=id,name&access_token=${encodeURIComponent(userToken)}`)
-            .then(r => r.json())
-            .then(userData => {
-              const savedPageId = (state.settings.pageId || '').trim();
-
-              if (savedPageId) {
-                // Step 2: Try to auto-fetch Page Token using Page ID + User Token
-                return fetch(`https://graph.facebook.com/v20.0/${savedPageId}?fields=access_token,name&access_token=${encodeURIComponent(userToken)}`)
-                  .then(r => r.json())
-                  .then(pageData => {
-                    if (pageData && pageData.access_token) {
-                      // ✅ Got Page Token automatically!
-                      state.settings.token = pageData.access_token;
-                      state.settings.useSimulation = false;
-                      if (DOM.useSimulationMode) DOM.useSimulationMode.checked = false;
-                      updateFBLoginUI(userData, [{ id: savedPageId, name: pageData.name || 'Facebook Page', access_token: pageData.access_token }]);
-                      saveStateToLocalStorage();
-                      logMessage(`✅ Auto-fetched Page Token ជោគជ័យ! Page: ${pageData.name || savedPageId}`, 'success');
-                    } else {
-                      // Page token fetch failed → use User Token as fallback
-                      state.settings.token = userToken;
-                      state.settings.useSimulation = false;
-                      if (DOM.useSimulationMode) DOM.useSimulationMode.checked = false;
-                      updateFBLoginUI(userData, [{ id: savedPageId, name: 'Facebook Page', access_token: userToken }]);
-                      saveStateToLocalStorage();
-                      logMessage(`⚠️ Connected as User. សូម Copy Page Token ពី Graph API Explorer ដើម្បី Post ជា Page Admin!`, 'warning');
-                    }
-                  });
-              } else {
-                // No saved Page ID → try /me/accounts to list all pages
-                return fetch(`https://graph.facebook.com/v20.0/me/accounts?fields=id,name,access_token&access_token=${encodeURIComponent(userToken)}`)
-                  .then(r => r.json())
-                  .then(accts => {
-                    const pages = (accts && accts.data) ? accts.data : [];
-                    if (pages.length > 0) {
-                      const firstPage = pages[0];
-                      state.settings.token  = firstPage.access_token;
-                      state.settings.pageId = firstPage.id;
-                      state.settings.useSimulation = false;
-                      if (DOM.useSimulationMode) DOM.useSimulationMode.checked = false;
-                      if (DOM.pageIdInput) DOM.pageIdInput.value = firstPage.id;
-                      updateFBLoginUI(userData, pages);
-                      saveStateToLocalStorage();
-                      logMessage(`✅ Auto-fetched Pages: ${pages.length} Page(s). ប្រើ Page: ${firstPage.name}`, 'success');
-                    } else {
-                      state.settings.token = userToken;
-                      state.settings.useSimulation = false;
-                      if (DOM.useSimulationMode) DOM.useSimulationMode.checked = false;
-                      updateFBLoginUI(userData, []);
-                      saveStateToLocalStorage();
-                      logMessage('⚠️ Login ជោគជ័យ ប៉ុន្តែគ្មាន Pages! សូមបញ្ចូល Page ID ក្នុងប្រអប់ Page ID!', 'warning');
-                    }
-                  });
-              }
-            })
-            .catch(err => {
-              logMessage(`FB fetch error: ${err.message}`, 'error');
-            });
+        if (response && response.authResponse && response.authResponse.accessToken) {
+          logMessage('Facebook Login ជោគជ័យ! កំពុងផ្ទៀងផ្ទាត់សិទ្ធិ និងទាញយក Page Access Token...', 'success');
+          inspectAndConnectToken(response.authResponse.accessToken, DOM.pageIdInput ? DOM.pageIdInput.value.trim() : state.settings.pageId);
         } else {
-          logMessage('Facebook Login បរាជ័យ ឬ ត្រូវបានបោះបង់! សូមចុចប្រើ Token ផ្ទាល់ក្នុងប្រអប់ Token!', 'error');
+          logMessage('Facebook Login ត្រូវបានបោះបង់ ឬ App មិនទាន់បើកសិទ្ធិ Page Permissions! បងអាច Paste Page Access Token ផ្ទាល់ខាងក្រោមបាន។', 'error');
         }
-      }, { scope: 'public_profile' });
+      }, {
+        scope: 'public_profile,pages_show_list,pages_manage_posts,pages_read_engagement',
+        return_scopes: true
+      });
     });
 
-    // ---- Direct Access Token Connect Button ----
+    // ---- Direct Access Token Connect & Auto-Exchange Button ----
     const btnConnectViaToken = document.getElementById('btnConnectViaToken');
     if (btnConnectViaToken) {
       btnConnectViaToken.addEventListener('click', () => {
-        const token = DOM.tokenInput.value.trim();
-        const pageId = DOM.pageIdInput.value.trim();
+        inspectAndConnectToken(DOM.tokenInput.value, DOM.pageIdInput.value);
+      });
+    }
 
-        if (!token) {
-          alert('សូមបញ្ចូល Access Token ជាមុនសិន!');
-          DOM.tokenInput.focus();
+    // ---- Dedicated Token Verify Button ----
+    if (DOM.btnVerifyToken) {
+      DOM.btnVerifyToken.addEventListener('click', () => {
+        inspectAndConnectToken(DOM.tokenInput.value, DOM.pageIdInput.value);
+      });
+    }
+
+    // ---- Permanent Never-Expiring Page Token Converter (Transient App Secret — NEVER persisted!) ----
+    if (DOM.btnExchangePermanentToken) {
+      DOM.btnExchangePermanentToken.addEventListener('click', async () => {
+        const appId = (DOM.fbAppIdInput ? DOM.fbAppIdInput.value.trim() : '') || state.settings.appId;
+        const appSecret = DOM.fbAppSecretInput ? DOM.fbAppSecretInput.value.trim() : '';
+        const inputToken = (DOM.tokenInput ? DOM.tokenInput.value.trim() : '') || (state.settings.userToken || '').trim();
+
+        if (!appId) {
+          alert('សូមបញ្ចូល Facebook App ID ជាមុនសិន!');
+          return;
+        }
+        if (!appSecret) {
+          alert('សូមបញ្ចូល Facebook App Secret (យកពី App settings → Basic) ដើម្បីបម្លែងជា Permanent Token!');
+          if (DOM.fbAppSecretInput) DOM.fbAppSecretInput.focus();
+          return;
+        }
+        if (!inputToken || inputToken.startsWith('EAAG_DEMO_')) {
+          alert('សូមបញ្ចូល User Access Token ថ្មី (ពី Graph API Explorer) ចូលក្នុងប្រអប់ Page / User Access Token ជាមុនសិន!');
+          if (DOM.tokenInput) DOM.tokenInput.focus();
           return;
         }
 
-        state.settings.token = token;
-        if (pageId) state.settings.pageId = pageId;
-        state.settings.useSimulation = false;
-        if (DOM.useSimulationMode) DOM.useSimulationMode.checked = false;
+        renderDiagnosticsBox({
+          status: 'warn',
+          tokenTypeLabel: 'កំពុងបម្លែង...',
+          headline: '♾️ កំពុងបម្លែង Short-Lived Token ➜ Long-Lived ➜ Permanent Page Tokens...',
+          notes: ['កំពុងទាក់ទង Facebook OAuth Token Exchange (App Secret នឹងត្រូវលុបចេញពី Memory ភ្លាមៗ)...']
+        });
 
-        // Try to fetch profile details using the provided token directly
-        fetch(`https://graph.facebook.com/v20.0/me?fields=id,name,email&access_token=${encodeURIComponent(token)}`)
-          .then(res => res.json())
-          .then(user => {
-            if (user && user.name) {
-              updateFBLoginUI(user, [{ id: pageId || 'custom_page', name: 'Connected Page', access_token: token }]);
-              logMessage(`✅ Connected via direct Token as: ${user.name}`, 'success');
-            } else {
-              // Custom Token connected
-              const customUser = { id: 'usr_token', name: 'Token User', email: 'Connected via Token' };
-              updateFBLoginUI(customUser, [{ id: pageId || 'custom_page', name: 'Custom Page Target', access_token: token }]);
-              logMessage('✅ Connected via direct Access Token', 'success');
-            }
+        try {
+          const exchangeUrl = `${FB_GRAPH_BASE}/oauth/access_token`
+            + `?grant_type=fb_exchange_token`
+            + `&client_id=${encodeURIComponent(appId)}`
+            + `&client_secret=${encodeURIComponent(appSecret)}`
+            + `&fb_exchange_token=${encodeURIComponent(inputToken)}`;
+
+          const res = await fetch(exchangeUrl);
+          const data = await res.json();
+
+          // Immediately wipe App Secret from DOM input (never persist to localStorage!)
+          if (DOM.fbAppSecretInput) DOM.fbAppSecretInput.value = '';
+
+          if (!data || data.error || !data.access_token) {
+            const errMsg = formatFbApiError(data && data.error ? data.error : { message: 'បម្លែង Token បរាជ័យ! សូមពិនិត្យ App Secret និងប្រាកដថា Token មិនទាន់ផុតកំណត់។' });
+            renderDiagnosticsBox({
+              status: 'err',
+              tokenTypeLabel: '❌ Token Exchange Failed',
+              headline: '❌ មិនអាចបម្លែងជា Permanent Token បានទេ',
+              notes: [errMsg, '💡 សូម Generate User Token ថ្មី ១ ក្នុង Graph API Explorer រួចសាកបម្លែងភ្លាមមុនពេលវាផុតកំណត់!']
+            });
+            logMessage(`[PERMANENT TOKEN ERROR] ${errMsg}`, 'error');
+            return;
+          }
+
+          // Use the 60-day Long-Lived User Token to fetch NEVER-EXPIRING Permanent Page Tokens via /me/accounts!
+          const diag = await inspectAndConnectToken(data.access_token, state.settings.pageId);
+          if (diag && diag.status !== 'err') {
+            const pageCount = state.destinations.filter(d => d.type === 'page' && d.access_token).length;
+            const permDiag = {
+              ...diag,
+              tokenTypeLabel: '♾️ Permanent Page Access Tokens (មិនចេះផុតកំណត់!)',
+              headline: `♾️ ជោគជ័យ! Pages ទាំង ${pageCount} បានបម្លែងជា Permanent Tokens រួចរាល់!`,
+              notes: [
+                '✅ Page Access Tokens ទាំងអស់ត្រូវបាន Save ក្នុង Browser ហើយ — មិនផុតកំណត់ក្នុង ២ ម៉ោងទៀតទេ!',
+                '🔒 App Secret ត្រូវបានលុបចោលពី Memory ដោយស្វ័យប្រវត្តិ (មិនរក្សាទុកទេ)។',
+                ...(diag.notes || [])
+              ]
+            };
+            state.settings.tokenDiagnostics = permDiag;
+            renderDiagnosticsBox(permDiag);
             saveStateToLocalStorage();
-          })
-          .catch(() => {
-            const customUser = { id: 'usr_token', name: 'Token User', email: 'Token Active' };
-            updateFBLoginUI(customUser, [{ id: pageId || 'custom_page', name: 'Custom Page Target', access_token: token }]);
-            logMessage('✅ Access Token configuration saved.', 'success');
-            saveStateToLocalStorage();
+            logMessage(`♾️ [PERMANENT TOKEN SUCCESS] បានបម្លែង Pages ទាំង ${pageCount} ជា Permanent Never-Expiring Page Tokens ជោគជ័យ!`, 'success');
+          }
+        } catch (err) {
+          if (DOM.fbAppSecretInput) DOM.fbAppSecretInput.value = '';
+          const msg = err && err.message ? err.message : 'Network error';
+          renderDiagnosticsBox({
+            status: 'err',
+            tokenTypeLabel: '❌ Network Error',
+            headline: '❌ បម្លែង Token បរាជ័យ',
+            notes: [msg]
           });
+          logMessage(`[PERMANENT TOKEN ERROR] ${msg}`, 'error');
+        }
       });
     }
 
@@ -1655,38 +2702,42 @@ document.addEventListener('DOMContentLoaded', () => {
         const pageName = prompt('សូមបញ្ចូលឈ្មោះសម្គាល់ Page នេះ (ឧ. Sokha Fashion Store) ៖', `Page ${pageId.slice(-4)}`);
         if (!pageName) return;
 
-        // Check if page profile already exists
-        const existingIdx = state.savedPages.findIndex(p => p.pageId === pageId);
-        if (existingIdx >= 0) {
-          state.savedPages[existingIdx] = { name: pageName, pageId, token };
-        } else {
-          state.savedPages.push({ name: pageName, pageId, token });
-        }
-
-        saveStateToLocalStorage();
-        renderSavedPages();
+        mutateState(s => {
+          const existingIdx = s.savedPages.findIndex(p => p.pageId === pageId);
+          if (existingIdx >= 0) {
+            s.savedPages[existingIdx] = { name: pageName, pageId, token };
+          } else {
+            s.savedPages.push({ name: pageName, pageId, token });
+          }
+        }, { renderSavedPages: true });
         logMessage(`💾 បាន Save Page Profile: ${pageName} ចូលក្នុងបញ្ជីដោយជោគជ័យ!`, 'success');
       });
     }
 
-    // ---- Quick Demo Login Button ----
+    // ---- Quick Demo Login Button (Explicitly enables Simulation Mode so it NEVER sends fake demo tokens to real FB!) ----
     if (DOM.btnDemoFBLogin) {
       DOM.btnDemoFBLogin.addEventListener('click', () => {
         const demoUser = {
           id: 'demo_1009827394',
-          name: 'Sokha Online Store (Admin)',
-          email: 'sokha.admin@example.com'
+          name: 'Sokha Online Store (Demo)',
+          email: 'Simulation Mode Only'
         };
 
         const demoPages = [
-          { id: 'p_201', name: 'Sokha Fashion Cambodia (Official Page)', access_token: 'EAAG_DEMO_TOKEN_FA5H10N_2026' },
-          { id: 'p_202', name: 'PP Electronic & Smart Gadgets', access_token: 'EAAG_DEMO_TOKEN_TECH_2026' },
-          { id: 'p_203', name: 'Khmer Express Logistics Page', access_token: 'EAAG_DEMO_TOKEN_EXPRESS_2026' }
+          { id: 'p_201', name: 'Sokha Fashion Cambodia (Demo Page)', access_token: 'EAAG_DEMO_TOKEN_FA5H10N_2026' },
+          { id: 'p_202', name: 'PP Electronic & Smart Gadgets (Demo)', access_token: 'EAAG_DEMO_TOKEN_TECH_2026' },
+          { id: 'p_203', name: 'Khmer Express Logistics (Demo)', access_token: 'EAAG_DEMO_TOKEN_EXPRESS_2026' }
         ];
 
-        updateFBLoginUI(demoUser, demoPages);
+        updateFBLoginUI(demoUser, demoPages, { forceSimulation: true });
+        renderDiagnosticsBox({
+          status: 'warn',
+          tokenType: 'demo',
+          tokenTypeLabel: '🧪 Demo Simulation Mode',
+          headline: '🧪 កំពុងប្រើគណនី Demo (Simulation Mode)',
+          notes: ['ការផុស Public / Draft / Schedule ទាំងអស់នឹងដំណើរការសាកល្បងក្នុង Browser តែប៉ុណ្ណោះ មិនផ្ញើទៅ Facebook ពិតឡើយ។']
+        });
 
-        // Auto-add demo pages to destinations list
         demoPages.forEach(p => {
           if (!state.destinations.find(d => d.id === p.id)) {
             state.destinations.push({ id: p.id, name: p.name, type: 'page', selected: true });
@@ -1694,7 +2745,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         renderDestinations();
-        logMessage(`✅ Connected as Demo Profile: ${demoUser.name}`, 'success');
+        logMessage(`🧪 Connected as Demo Profile (Simulation Mode Active): ${demoUser.name}`, 'info');
       });
     }
 
@@ -1703,13 +2754,14 @@ document.addEventListener('DOMContentLoaded', () => {
       if (window.FB) {
         try { FB.logout(); } catch(e){}
       }
-      updateFBLoginUI(null, null);
       state.settings.token = '';
+      state.settings.userToken = '';
       state.settings.pageId = '';
-      state.settings.useSimulation = true;
-      DOM.useSimulationMode.checked = true;
+      state.settings.useSimulation = false;
+      if (DOM.useSimulationMode) DOM.useSimulationMode.checked = false;
       DOM.tokenInput.value  = '';
       DOM.pageIdInput.value = '';
+      updateFBLoginUI(null, null);
       logMessage('Logged out from Facebook.', 'info');
     });
   };
@@ -1728,6 +2780,22 @@ document.addEventListener('DOMContentLoaded', () => {
       logMessage(`FB AutoPoster Pro App Initialized. Loaded ${state.posts.length} saved posts from local session.`, 'success');
     } else {
       logMessage('FB AutoPoster Pro App Initialized. Ready to post!', 'info');
+    }
+
+    // Safe Local-Only Auto-Connect via gitignored local-config.js (zero manual typing on localhost!)
+    if (window.LOCAL_FB_CONFIG && window.LOCAL_FB_CONFIG.token) {
+      if (window.LOCAL_FB_CONFIG.appId) {
+        state.settings.appId = window.LOCAL_FB_CONFIG.appId;
+        window.FB_APP_ID = window.LOCAL_FB_CONFIG.appId;
+        if (DOM.fbAppIdInput) DOM.fbAppIdInput.value = window.LOCAL_FB_CONFIG.appId;
+      }
+      const hasRealReadyPages = state.destinations.some(
+        d => d.type === 'page' && /^\d+$/.test(String(d.id)) && d.access_token && !String(d.access_token).startsWith('EAAG_DEMO_')
+      );
+      if (!hasRealReadyPages || state.settings.userToken !== window.LOCAL_FB_CONFIG.token) {
+        logMessage('🔌 កំពុងភ្ជាប់ Local Facebook Token និងទាញយក Pages ទាំងអស់ដោយស្វ័យប្រវត្តិ...', 'info');
+        inspectAndConnectToken(window.LOCAL_FB_CONFIG.token, state.settings.pageId);
+      }
     }
   };
 

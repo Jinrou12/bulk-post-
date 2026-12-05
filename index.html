@@ -4,19 +4,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FB AutoPoster Pro - Facebook Bulk Poster & Group Scheduler</title>
+  <title>FB AutoPoster Pro — Multi-Page Studio &amp; Scheduler</title>
 
   <!-- Google Fonts: Kantumruy Pro & Inter -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
-    href="https://fonts.googleapis.com/css2?family=Battambang:wght@400;700&family=Inter:wght@300;400;500;600;700&family=Kantumruy+Pro:wght@400;500;600;700&family=Moul&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Kantumruy+Pro:wght@400;500;600;700&display=swap"
     rel="stylesheet">
 
   <!-- Lucide Icons -->
   <script src="https://unpkg.com/lucide@latest"></script>
 
-  <!-- Facebook JavaScript SDK -->
+  <!-- Facebook JavaScript SDK Root -->
   <div id="fb-root"></div>
 
   <link rel="stylesheet" href="styles.css" />
@@ -24,272 +24,327 @@
 
 <body>
   <div class="app-container">
-    <!-- Top Navigation Header -->
+    <!-- Top Studio Navigation Bar -->
     <header class="app-header">
-      <div class="brand">
-        <div class="logo-icon"><i data-lucide="share-2"></i></div>
-        <div class="brand-text">
-          <h1>FB AutoPoster Pro</h1>
-          <span>កម្មវិធី ផុសរូប Bulk, កំណត់ Schedule & Share ចូល Facebook Group</span>
+      <div class="header-left">
+        <div class="brand">
+          <div class="logo-icon"><i data-lucide="zap"></i></div>
+          <div class="brand-text">
+            <h1>FB AutoPoster <span class="brand-pro-badge">PRO</span></h1>
+            <span>Multi-Page Studio • Public • Draft • Schedule</span>
+          </div>
+        </div>
+
+        <!-- Compact Live Metrics Pill -->
+        <div class="header-stats">
+          <div class="stat-item" title="ចំនួន Posts ទាំងអស់">
+            <i data-lucide="layers"></i>
+            <span class="stat-label">Posts</span>
+            <strong id="statTotalPosts">0</strong>
+          </div>
+          <span class="stat-divider"></span>
+          <div class="stat-item" title="បានកំណត់ Schedule">
+            <i data-lucide="clock"></i>
+            <span class="stat-label">Sched</span>
+            <strong id="statScheduled">0</strong>
+          </div>
+          <span class="stat-divider"></span>
+          <div class="stat-item" title="បាន ផុស រួចរាល់">
+            <i data-lucide="check-circle-2"></i>
+            <span class="stat-label">Pub</span>
+            <strong id="statPublished">0</strong>
+          </div>
+          <span class="stat-divider"></span>
+          <div class="stat-item stat-pages-highlight" title="Facebook Pages ដែលបានជ្រើសរើស">
+            <i data-lucide="flag"></i>
+            <span class="stat-label">Pages</span>
+            <strong id="statActiveGroups">0</strong>
+          </div>
         </div>
       </div>
 
-      <!-- Quick Metrics Counters -->
-      <div class="header-stats">
-        <div class="stat-item" title="ចំនួន Posts ទាំងអស់">
-          <i data-lucide="layers"></i> Posts: <strong id="statTotalPosts">0</strong>
+      <!-- Right Action Bar (Clean, Zero Wrap, Zero Overlap) -->
+      <div class="header-right">
+        <!-- Connected FB Profile Pill (Single-line, clickable to open Token Settings) -->
+        <div class="fb-user-profile-badge" id="fbProfileBadge" style="display:none;" title="ចុចដើម្បីបើក FB Token &amp; Page Settings">
+          <div class="profile-avatar-wrap">
+            <img id="fbProfileAvatar" src="" alt="avatar" />
+            <span class="profile-online-dot"></span>
+          </div>
+          <div class="profile-meta">
+            <div id="fbProfileName" class="profile-name"></div>
+            <div id="fbProfileStatus" class="profile-status">✓ Connected</div>
+          </div>
         </div>
-        <div class="stat-item" title="បានកំណត់ Schedule">
-          <i data-lucide="clock"></i> Scheduled: <strong id="statScheduled">0</strong>
+
+        <!-- Grouped Utility Icon Capsule -->
+        <div class="header-util-group">
+          <button class="util-icon-btn" id="btnToggleTheme" title="ប្តូរ Dark / Light Theme">
+            <i data-lucide="sun"></i>
+          </button>
+          <button class="util-icon-btn" id="btnManageGroups" title="គ្រប់គ្រង Target Pages &amp; Groups">
+            <i data-lucide="users"></i>
+          </button>
+          <button class="util-icon-btn" id="btnExportCampaign" title="Export Campaign ទៅជា JSON">
+            <i data-lucide="download"></i>
+          </button>
+          <button class="util-icon-btn" id="btnImportCampaign" title="Import Campaign ពី JSON">
+            <i data-lucide="upload"></i>
+          </button>
+          <input type="file" id="importCampaignFileInput" accept=".json" style="display: none;" />
+          <button class="util-icon-btn util-danger" id="btnClearAllData" title="លុបទិន្នន័យ Posts ទាំងអស់ &amp; Reset">
+            <i data-lucide="rotate-ccw"></i>
+          </button>
         </div>
-        <div class="stat-item" title="បាន ផុស រួចរាល់">
-          <i data-lucide="check-circle-2"></i> Published: <strong id="statPublished">0</strong>
+
+        <!-- Primary Studio Actions -->
+        <div class="header-actions">
+          <button class="btn btn-ghost-accent btn-header" id="btnLoadDemo" title="ទាញយកទិន្នន័យគំរូសាកល្បង">
+            <i data-lucide="sparkles"></i>
+            <span>Demo</span>
+          </button>
+
+          <button class="btn btn-secondary btn-header" id="btnSettings" title="កំណត់ Facebook Token &amp; API">
+            <i data-lucide="key-round"></i>
+            <span>Token API</span>
+          </button>
+
+          <button class="btn btn-primary btn-header btn-glow" id="btnStartScheduler">
+            <i data-lucide="play"></i>
+            <span>រត់ Schedule</span>
+          </button>
         </div>
-        <div class="stat-item" title="Target Groups & Pages">
-          <i data-lucide="users"></i> Groups: <strong id="statActiveGroups">0</strong>
-        </div>
-      </div>
-
-      <!-- User FB Profile Badge (shown after login) -->
-      <div class="fb-user-profile-badge" id="fbProfileBadge" style="display:none;">
-        <img id="fbProfileAvatar" src="" alt="avatar" />
-        <div>
-          <div id="fbProfileName" style="font-weight:700; font-size:0.88rem;"></div>
-          <div id="fbProfileStatus" style="font-size:0.72rem; color: var(--fb-secondary);">✓ Connected</div>
-        </div>
-      </div>
-
-      <!-- Action Buttons Header -->
-      <div class="header-actions">
-        <button class="btn btn-secondary btn-icon" id="btnToggleTheme" title="Switch Light/Dark Theme">
-          <i data-lucide="sun"></i>
-        </button>
-
-        <button class="btn btn-secondary" id="btnLoadDemo" title="ទាញយកទិន្នន័យគំរូសាកល្បង">
-          <i data-lucide="sparkles"></i>
-          <span>សាកល្បង Demo</span>
-        </button>
-
-        <button class="btn btn-secondary" id="btnManageGroups" title="គ្រប់គ្រង Facebook Pages & Groups">
-          <i data-lucide="users"></i>
-          <span>គ្រប់គ្រង Groups</span>
-        </button>
-
-        <button class="btn btn-secondary" id="btnSettings" title="កំណត់ Access Token / API Key">
-          <i data-lucide="key-round"></i>
-          <span>FB Token API</span>
-        </button>
-
-        <button class="btn btn-secondary" id="btnExportCampaign" title="Export Campaign ទៅជា JSON">
-          <i data-lucide="download"></i>
-          <span>Export</span>
-        </button>
-
-        <button class="btn btn-secondary" id="btnImportCampaign" title="Import Campaign ពី JSON File">
-          <i data-lucide="upload"></i>
-          <span>Import</span>
-        </button>
-        <input type="file" id="importCampaignFileInput" accept=".json" style="display: none;" />
-
-        <button class="btn btn-danger btn-icon" id="btnClearAllData" title="លុបទិន្នន័យទាំងអស់ & Reset">
-          <i data-lucide="rotate-ccw"></i>
-        </button>
-
-        <button class="btn btn-primary" id="btnStartScheduler">
-          <i data-lucide="play"></i>
-          <span>រត់ Schedule ស្វ័យប្រវត្តិ</span>
-        </button>
       </div>
     </header>
 
-    <!-- Main Workspace Grid Layout -->
+    <!-- Main 3-Column Studio Workspace -->
     <main class="app-body">
-      <!-- Sidebar Left: Controls, Upload & Scheduling Config -->
+      <!-- Sidebar Left: Priority Ordered Studio Controls -->
       <aside class="sidebar-left">
-        <!-- 1. Bulk Image Upload Zone -->
+
+        <!-- 1. Multi-Page Target Selector (Elevated to #1 for instant visibility!) -->
+        <div class="card-box card-pages-featured" id="pageSelectorCard">
+          <div class="card-title">
+            <div class="card-title-left">
+              <span class="step-pill">1</span>
+              <span>Facebook Pages</span>
+              <small id="selectedPagesCountBadge" class="mp-count-badge">(0/0)</small>
+            </div>
+            <button class="btn-mini-add" id="btnAddCustomGroupBtn" title="បន្ថែម Page/Group ដោយដៃ">+</button>
+          </div>
+
+          <div class="mp-quick-actions">
+            <button class="btn btn-sm btn-secondary" id="btnSelectAllPages" title="ធីកជ្រើស Pages ទាំងអស់">✓ ទាំងអស់</button>
+            <button class="btn btn-sm btn-secondary" id="btnDeselectAllPages" title="ដោះធីក Pages ទាំងអស់">✕ ដោះអស់</button>
+            <button class="btn btn-sm btn-secondary" id="btnRefreshPagesList" title="ទាញបញ្ជី Facebook Pages ឡើងវិញ">🔄 ទាញថ្មី</button>
+          </div>
+
+          <div class="destination-group-list" id="targetDestinationsList">
+            <!-- Dynamic Facebook Pages rendered by app.js -->
+          </div>
+
+          <div class="pages-helper-footer">
+            <label class="custom-checkbox compact-checkbox">
+              <input type="checkbox" id="autoShareToGroups" />
+              <span>Simulation Auto-Share Groups</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- 2. Bulk Image Upload & Quick Text Post -->
         <div class="card-box">
           <div class="card-title">
-            <span><i data-lucide="upload-cloud"></i> 1. Upload រូបភាព Bulk</span>
+            <div class="card-title-left">
+              <span class="step-pill">2</span>
+              <span>Upload រូបភាព Bulk</span>
+            </div>
+            <button class="btn btn-sm btn-ghost-subtle" id="btnCreateTextPost" title="បង្កើត Text Post ថ្មីមួយដោយមិនបាច់មានរូប">
+              + Text Post
+            </button>
           </div>
 
           <div class="dropzone" id="bulkDropzone">
             <div class="dropzone-icon"><i data-lucide="image-plus"></i></div>
             <h4>ទម្លាក់រូបភាពច្រើននៅទីនេះ</h4>
-            <p>ឬ ចុច ដើម្បីជ្រើសរើសរូបថត (១រូប = ១ Post ស្វ័យប្រវត្តិ)</p>
+            <p>ឬ ចុចជ្រើសរូបថត (១ រូប = ១ Post ស្វ័យប្រវត្តិ)</p>
             <input type="file" id="bulkFileInput" multiple accept="image/*" style="display: none;" />
           </div>
 
-          <div style="margin-top: 10px;">
-            <label class="custom-checkbox">
+          <div class="mt-8">
+            <label class="custom-checkbox compact-checkbox">
               <input type="checkbox" id="autoSplitCheckbox" checked />
-              <span>បង្កើត 1 Post ក្នុងរូបភាព 1 ដោយស្វ័យប្រវត្តិ</span>
+              <span>បង្កើត 1 Post ក្នុងរូបភាព 1 ស្វ័យប្រវត្តិ</span>
             </label>
           </div>
         </div>
 
-        <!-- 2. Auto-Schedule Interval Generator -->
+        <!-- 3. Auto-Schedule Interval & Native Push -->
         <div class="card-box">
           <div class="card-title">
-            <span><i data-lucide="calendar-clock"></i> 2. រៀបចំ Schedule ស្វ័យប្រវត្តិ</span>
+            <div class="card-title-left">
+              <span class="step-pill">3</span>
+              <span>កំណត់ Schedule ស្វ័យប្រវត្តិ</span>
+            </div>
           </div>
 
           <div class="form-group">
-            <label class="form-label">ថ្ងៃ/ម៉ោង ចាប់ផ្តើម ផុសដំបូង (Start Date & Time)</label>
+            <label class="form-label">ថ្ងៃ/ម៉ោង ចាប់ផ្តើមផុសដំបូង</label>
             <input type="datetime-local" class="form-control" id="scheduleStartTime" />
           </div>
 
           <div class="form-group">
-            <label class="form-label">ចន្លោះពេល ផុសបន្តបន្ទាប់ (Posting Interval)</label>
+            <label class="form-label">ចន្លោះពេលផុសបន្តបន្ទាប់</label>
             <select class="form-control" id="scheduleInterval">
-              <option value="15">រៀងរាល់ ១៥ នាទី (Every 15 mins)</option>
-              <option value="30" selected>រៀងរាល់ ៣០ នាទី (Every 30 mins)</option>
-              <option value="60">រៀងរាល់ ១ ម៉ោង (Every 1 Hour)</option>
-              <option value="120">រៀងរាល់ ២ ម៉ោង (Every 2 Hours)</option>
-              <option value="360">រៀងរាល់ ៦ ម៉ោង (Every 6 Hours)</option>
-              <option value="1440">រៀងរាល់ ១ ថ្ងៃ (Every 1 Day)</option>
+              <option value="15">រៀងរាល់ ១៥ នាទី (15 mins)</option>
+              <option value="30" selected>រៀងរាល់ ៣០ នាទី (30 mins)</option>
+              <option value="60">រៀងរាល់ ១ ម៉ោង (1 Hour)</option>
+              <option value="120">រៀងរាល់ ២ ម៉ោង (2 Hours)</option>
+              <option value="360">រៀងរាល់ ៦ ម៉ោង (6 Hours)</option>
+              <option value="1440">រៀងរាល់ ១ ថ្ងៃ (1 Day)</option>
             </select>
           </div>
 
-          <button class="btn btn-secondary" id="btnApplyAutoSchedule" style="width: 100%;">
-            <i data-lucide="wand-2"></i>
-            <span>កំណត់ Schedule លើ Posts ទាំងអស់</span>
-          </button>
-        </div>
-
-        <!-- 3. Target FB Group & Page Selection -->
-        <div class="card-box">
-          <div class="card-title">
-            <span><i data-lucide="share-2"></i> 3. ជ្រើសរើស Page/Group Target</span>
-            <button class="btn btn-sm btn-secondary" id="btnAddCustomGroupBtn">+ បន្ថែម</button>
-          </div>
-
-          <div class="destination-group-list" id="targetDestinationsList">
-            <!-- Dynamic Groups/Pages list will be rendered here -->
-          </div>
-
-          <div style="margin-top: 10px;">
-            <label class="custom-checkbox">
-              <input type="checkbox" id="autoShareToGroups" checked />
-              <span>Auto-Share ចូល Groups ដែលបានជ្រើសរើស</span>
-            </label>
-          </div>
-        </div>
-
-        <!-- 4. Global Caption & Hashtag Template -->
-        <div class="card-box">
-          <div class="card-title">
-            <span><i data-lucide="message-square"></i> 4. កំណត់ Caption & Hashtag រួម</span>
-          </div>
-
-          <div style="margin-bottom: 8px;">
-            <button class="btn btn-sm btn-primary" id="btnOpenAiCaptionModal"
-              style="width: 100%; justify-content: center; background: linear-gradient(135deg, #8b5cf6, #ec4899);">
-              <i data-lucide="sparkles"></i>
-              <span>✨ បង្កើត Caption ជាមួយ AI Assistant</span>
+          <div class="sidebar-btn-stack">
+            <button class="btn btn-secondary btn-full" id="btnApplyAutoSchedule">
+              <i data-lucide="wand-2"></i>
+              <span>កំណត់ម៉ោងលើ Posts ទាំងអស់</span>
+            </button>
+            <button class="btn btn-primary btn-full btn-glow" id="btnPushAllNativeSchedule"
+              title="ផ្ញើ Posts ដែលបានកំណត់ម៉ោងទៅ Facebook Schedule ពិតៗ (បិទ Browser ក៏ Facebook ផុសឱ្យដែរ)">
+              <i data-lucide="calendar-check"></i>
+              <span>🚀 ផ្ញើ Schedule ទាំងអស់ទៅ FB</span>
             </button>
           </div>
+          <div class="helper-micro-note">
+            💡 Facebook Schedule តម្រូវម៉ោងអនាគតចន្លោះ <strong>១០ នាទី – ៣០ ថ្ងៃ</strong>
+          </div>
+        </div>
+
+        <!-- 4. Global Caption & AI Assistant -->
+        <div class="card-box">
+          <div class="card-title">
+            <div class="card-title-left">
+              <span class="step-pill">4</span>
+              <span>Caption &amp; AI Assistant</span>
+            </div>
+          </div>
+
+          <button class="btn btn-ai-gradient btn-full" id="btnOpenAiCaptionModal" style="margin-bottom: 10px;">
+            <i data-lucide="sparkles"></i>
+            <span>✨ បង្កើត Caption ជាមួយ AI</span>
+          </button>
 
           <div class="form-group">
-            <textarea class="form-control" id="globalCaptionInput"
-              placeholder="បញ្ចូល Caption សារគំរូ... អាចប្រើ {index} ឬ {date}"></textarea>
+            <textarea class="form-control" id="globalCaptionInput" rows="3"
+              placeholder="បញ្ចូល Caption គំរូ... អាចប្រើ {index}"></textarea>
           </div>
 
-          <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px;">
-            <button class="btn btn-sm btn-secondary hashtag-pill" data-tag="#khmer">#khmer</button>
-            <button class="btn btn-sm btn-secondary hashtag-pill" data-tag="#shop">#shop</button>
-            <button class="btn btn-sm btn-secondary hashtag-pill" data-tag="#trending">#trending</button>
-            <button class="btn btn-sm btn-secondary hashtag-pill" data-tag="#promotion">#promotion</button>
+          <div class="hashtag-row">
+            <button class="hashtag-pill" data-tag="#khmer">#khmer</button>
+            <button class="hashtag-pill" data-tag="#shop">#shop</button>
+            <button class="hashtag-pill" data-tag="#trending">#trending</button>
+            <button class="hashtag-pill" data-tag="#promotion">#promotion</button>
           </div>
 
-          <button class="btn btn-secondary" id="btnApplyGlobalCaption" style="width: 100%;">
+          <button class="btn btn-secondary btn-full" id="btnApplyGlobalCaption">
             <i data-lucide="file-text"></i>
-            <span>ដាក់ Caption នេះលើ Posts ទាំងអស់</span>
+            <span>ដាក់ Caption លើ Posts ទាំងអស់</span>
           </button>
         </div>
       </aside>
 
-      <!-- Center Main Workspace: Bulk Posts Manager -->
+      <!-- Center Main Workspace: Bulk Posts Studio -->
       <section class="main-content">
-        <!-- Toolbar Bar -->
-        <div class="workspace-toolbar">
-          <div class="toolbar-left">
-            <label class="custom-checkbox">
-              <input type="checkbox" id="selectAllCheckbox" />
-              <span>ជ្រើសរើសទាំងអស់ (<span id="selectedCountText">0</span>)</span>
-            </label>
-
-            <!-- Filter Status Tabs -->
+        <!-- Sleek 2-Row Organized Studio Toolbar -->
+        <div class="workspace-toolbar" id="workspaceToolbar">
+          <!-- Row 1: Filter Tabs + Search & Sort -->
+          <div class="toolbar-row toolbar-row-top">
             <div class="filter-tabs">
-              <button class="tab-btn active" data-filter="all">ទាំងអស់ (<span id="filterCountAll">0</span>)</button>
-              <button class="tab-btn" data-filter="draft">Draft (<span id="filterCountDraft">0</span>)</button>
-              <button class="tab-btn" data-filter="scheduled">Scheduled (<span
-                  id="filterCountScheduled">0</span>)</button>
-              <button class="tab-btn" data-filter="published">Published (<span
-                  id="filterCountPublished">0</span>)</button>
+              <button class="tab-btn active" data-filter="all">ទាំងអស់ <span class="tab-count" id="filterCountAll">0</span></button>
+              <button class="tab-btn" data-filter="draft">Draft <span class="tab-count" id="filterCountDraft">0</span></button>
+              <button class="tab-btn" data-filter="scheduled">Scheduled <span class="tab-count" id="filterCountScheduled">0</span></button>
+              <button class="tab-btn" data-filter="published">Published <span class="tab-count" id="filterCountPublished">0</span></button>
+            </div>
+
+            <div class="toolbar-search-group">
+              <div class="toolbar-search-box">
+                <i data-lucide="search" class="search-icon"></i>
+                <input type="text" class="form-control form-control-sm" id="postSearchInput"
+                  placeholder="ស្វែងរក Caption..." />
+              </div>
+
+              <select class="form-control form-control-sm toolbar-sort-select" id="postSortSelect">
+                <option value="time_asc">⏱️ មុន ➜ ក្រោយ</option>
+                <option value="time_desc">⏱️ ក្រោយ ➜ មុន</option>
+                <option value="status">📌 តាម Status</option>
+              </select>
             </div>
           </div>
 
-          <div class="toolbar-right">
-            <div class="toolbar-search-box">
-              <i data-lucide="search" class="search-icon"></i>
-              <input type="text" class="form-control form-control-sm" id="postSearchInput"
-                placeholder="ស្វែងរក Caption..." />
+          <!-- Row 2: Select All + Bulk 3-Mode Facebook Actions -->
+          <div class="toolbar-row toolbar-row-actions">
+            <label class="custom-checkbox select-all-label">
+              <input type="checkbox" id="selectAllCheckbox" />
+              <span>ជ្រើសទាំងអស់ (<strong id="selectedCountText">0</strong>)</span>
+            </label>
+
+            <div class="toolbar-bulk-actions">
+              <button class="btn btn-danger btn-sm" id="btnDeleteSelected">
+                <i data-lucide="trash-2"></i> <span>លុប</span>
+              </button>
+              <button class="btn btn-secondary btn-sm fb-bulk-draft-btn" id="btnDraftSelected"
+                title="ផ្ញើ Posts ដែលបានជ្រើសរើសចូល Facebook Drafts (Meta Business Suite)">
+                <i data-lucide="file-edit"></i> <span>ផ្ញើ FB Draft</span>
+              </button>
+              <button class="btn btn-primary btn-sm fb-bulk-schedule-btn" id="btnScheduleSelected"
+                title="ផ្ញើ Posts ដែលបានជ្រើសរើសទៅកំណត់ម៉ោងលើ Facebook ផ្ទាល់ (10នាទី - 30ថ្ងៃ)">
+                <i data-lucide="calendar-clock"></i> <span>ផ្ញើ FB Schedule</span>
+              </button>
+              <button class="btn btn-success btn-sm fb-bulk-public-btn" id="btnPublishSelected"
+                title="ផុស Posts ដែលបានជ្រើសរើសជា Public លើ Facebook ភ្លាមៗ">
+                <i data-lucide="send"></i> <span>ផុស Public ភ្លាមៗ</span>
+              </button>
             </div>
-
-            <select class="form-control form-control-sm" id="postSortSelect" style="width: auto;">
-              <option value="time_asc">⏱️ ម៉ោង: មុន ➜ ក្រោយ</option>
-              <option value="time_desc">⏱️ ម៉ោង: ក្រោយ ➜ មុន</option>
-              <option value="status">📌 តាម Status</option>
-            </select>
-
-            <button class="btn btn-danger btn-sm" id="btnDeleteSelected">
-              <i data-lucide="trash-2"></i> លុបដែលជ្រើសរើស
-            </button>
-            <button class="btn btn-success btn-sm" id="btnPublishSelected">
-              <i data-lucide="send"></i> ផុសភ្លាមៗ (Publish Now)
-            </button>
           </div>
         </div>
 
-        <!-- Posts Dynamic List Container -->
+        <!-- Posts Dynamic Studio Grid Container -->
         <div class="posts-grid" id="postsContainer">
-          <!-- Empty state and posts rendered dynamically by app.js -->
+          <!-- Interactive Hero Empty State & Post Cards rendered dynamically by app.js -->
         </div>
       </section>
 
-      <!-- Sidebar Right: Realistic Facebook Feed Preview & Live Logs -->
+      <!-- Sidebar Right: Realistic Facebook Feed Preview & Execution Console -->
       <aside class="sidebar-right">
-        <!-- Tabs Header -->
+        <!-- Clean Single-Line Tabs Header -->
         <div class="preview-tabs">
           <button class="preview-tab active" data-tab="preview">
-            <i data-lucide="eye"></i> Live FB Preview
+            <i data-lucide="eye"></i> <span>Preview</span>
           </button>
           <button class="preview-tab" data-tab="scheduler">
-            <i data-lucide="timer"></i> Scheduler Control
+            <i data-lucide="timer"></i> <span>Engine</span>
           </button>
           <button class="preview-tab" data-tab="logs">
-            <i data-lucide="terminal"></i> Activity Logs
+            <i data-lucide="terminal"></i> <span>Logs</span>
           </button>
         </div>
 
         <div class="preview-body">
           <!-- Tab 1: Live Facebook Post Feed Card Preview -->
           <div class="tab-content" id="tabContentPreview">
-            <div
-              style="font-size: 0.85rem; font-weight: 700; margin-bottom: 10px; color: var(--text-muted); display: flex; align-items: center; justify-content: space-between;">
+            <div class="preview-section-header">
               <span>FACEBOOK FEED PREVIEW</span>
               <span id="previewPostNumberBadge" class="badge-page">Post #1</span>
             </div>
 
-            <!-- Realistic Facebook Card -->
+            <!-- Realistic Facebook Feed Card -->
             <div class="fb-feed-card">
               <div class="fb-card-header">
                 <div class="fb-user-info">
                   <div class="fb-avatar" id="fbPreviewAvatar">FB</div>
                   <div class="fb-user-details">
-                    <h5 id="fbPreviewPageName">My Online Store</h5>
-                    <span><i data-lucide="globe" style="width:12px; height:12px;"></i> <span id="fbPreviewTime">Just
-                        now</span> • 🌐 Public</span>
+                    <h5 id="fbPreviewPageName">Facebook Page</h5>
+                    <span><i data-lucide="globe" style="width:12px; height:12px;"></i> <span id="fbPreviewTime">Just now</span> • Public</span>
                   </div>
                 </div>
                 <i data-lucide="more-horizontal" style="color: var(--fb-card-subtext);"></i>
@@ -297,7 +352,7 @@
 
               <!-- Caption Text -->
               <div class="fb-card-caption" id="fbPreviewCaption">
-                រូបភាពគំរូសម្រាប់ Post... សូមជ្រើសរើស Post ណាមួយដើម្បីមើល Preview ពិតៗ។
+                មិនទាន់មាន Post សម្រាប់ Preview...
               </div>
 
               <!-- Dynamic Photo Grid Container -->
@@ -306,48 +361,43 @@
                   alt="Preview Photo" />
               </div>
 
-              <!-- Auto Group Share Badge Preview -->
-              <div class="fb-group-share-badge" id="fbPreviewGroupBadge">
-                <i data-lucide="share-2" style="width: 14px; height: 14px;"></i>
-                <span>នឹង Auto-Share ទៅកាន់ 2 Groups បន្ទាប់ពីផុស</span>
+              <!-- Multi-Page Target Pill -->
+              <div class="fb-group-share-badge" id="fbPreviewGroupBadge" style="display:none;">
+                <i data-lucide="flag" style="width: 14px; height: 14px; flex-shrink:0;"></i>
+                <span>នឹងផុសចូល Facebook Pages ដែលបានជ្រើសរើស</span>
               </div>
 
               <!-- Facebook Card Bottom Actions -->
               <div class="fb-card-actions">
-                <button class="fb-action-btn"><i data-lucide="thumbs-up" style="width: 16px; height: 16px;"></i>
-                  Like</button>
-                <button class="fb-action-btn"><i data-lucide="message-square" style="width: 16px; height: 16px;"></i>
-                  Comment</button>
-                <button class="fb-action-btn"><i data-lucide="share-2" style="width: 16px; height: 16px;"></i>
-                  Share</button>
+                <button class="fb-action-btn" type="button"><i data-lucide="thumbs-up" style="width: 15px; height: 15px;"></i> Like</button>
+                <button class="fb-action-btn" type="button"><i data-lucide="message-square" style="width: 15px; height: 15px;"></i> Comment</button>
+                <button class="fb-action-btn" type="button"><i data-lucide="share-2" style="width: 15px; height: 15px;"></i> Share</button>
               </div>
             </div>
           </div>
 
           <!-- Tab 2: Scheduler Controls & Live Countdown -->
           <div class="tab-content" id="tabContentScheduler" style="display: none;">
-            <div class="card-box" style="margin-bottom: 16px;">
-              <h4 style="margin-bottom: 8px; display:flex; align-items:center; gap:8px;">
-                <i data-lucide="activity" style="color: var(--fb-primary);"></i>
-                <span>ស្ថានភាព Scheduler Engine</span>
+            <div class="card-box">
+              <h4 style="margin-bottom: 8px; display:flex; align-items:center; gap:8px; font-size:0.92rem;">
+                <i data-lucide="activity" style="color: var(--fb-primary); width:18px; height:18px;"></i>
+                <span>ស្ថានភាព Local Auto Engine</span>
               </h4>
-              <p style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 14px;">
-                ប្រព័ន្ធនឹងរត់ពិនិត្យម៉ោង និង ផុស/Share ចូល Facebook តាមពេលវេលាដែលបានកំណត់។
+              <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 14px; line-height:1.5;">
+                ប្រើសម្រាប់រាប់ម៉ោងផុសស្វ័យប្រវត្តិពេលបើក Browser (ឬប្រើ <strong>FB Native Schedule</strong> ដើម្បីឱ្យ Server Facebook ផុសឯងទោះបិទកុំព្យូទ័រ)។
               </p>
 
-              <div
-                style="background: var(--bg-input); padding: 12px; border-radius: 8px; text-align: center; margin-bottom: 14px;">
-                <div style="font-size: 0.78rem; color: var(--text-muted);">ប្រកាសផុសបន្ទាប់ (Next Post In):</div>
-                <div id="countdownTimer" style="font-size: 1.8rem; font-weight: 700; color: var(--text-highlight);">-- :
-                  -- : --</div>
+              <div class="countdown-box">
+                <div style="font-size: 0.74rem; color: var(--text-muted);">ប្រកាសផុសបន្ទាប់ (Next Post In)</div>
+                <div id="countdownTimer" class="countdown-digits">-- : -- : --</div>
               </div>
 
-              <div style="display: flex; gap: 10px;">
-                <button class="btn btn-primary" id="btnToggleEngine" style="flex: 1;">
-                  <i data-lucide="play"></i> Start Auto Engine
+              <div style="display: flex; gap: 8px;">
+                <button class="btn btn-primary btn-sm" id="btnToggleEngine" style="flex: 1;">
+                  <i data-lucide="play"></i> Start Engine
                 </button>
-                <button class="btn btn-secondary" id="btnTriggerNow" style="flex: 1;">
-                  <i data-lucide="zap"></i> Post Next Now
+                <button class="btn btn-secondary btn-sm" id="btnTriggerNow" style="flex: 1;">
+                  <i data-lucide="zap"></i> Post Next
                 </button>
               </div>
             </div>
@@ -355,13 +405,12 @@
 
           <!-- Tab 3: Execution Activity Terminal Logs -->
           <div class="tab-content" id="tabContentLogs" style="display: none;">
-            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
-              <span style="font-size: 0.85rem; font-weight: 700;">SYSTEM LOGS</span>
-              <button class="btn btn-sm btn-secondary" id="btnClearLogs">Clear Logs</button>
+            <div class="preview-section-header">
+              <span>SYSTEM ACTIVITY LOGS</span>
+              <button class="btn btn-sm btn-secondary" id="btnClearLogs">Clear</button>
             </div>
             <div class="log-console" id="logConsole">
-              <div class="log-entry"><span class="log-time">[SYSTEM]</span> Ready. Select posts or upload images to
-                begin.</div>
+              <div class="log-entry"><span class="log-time">[SYSTEM]</span> Ready. Select pages or upload images to begin.</div>
             </div>
           </div>
         </div>
@@ -374,74 +423,69 @@
 
   <!-- Modal: FB Login & Credentials Setup -->
   <div class="modal-backdrop" id="settingsModal">
-    <div class="modal-card" style="max-width: 520px;">
+    <div class="modal-card" style="max-width: 540px;">
       <div class="modal-header">
         <h3 style="display:flex;align-items:center;gap:8px;">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="#0866ff">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="#2563eb">
             <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z" />
           </svg>
-          Facebook Login & API Settings
+          Facebook Login &amp; API Settings
         </h3>
         <button class="btn-icon btn-secondary modal-close-btn">&times;</button>
       </div>
       <div class="modal-body">
-
         <!-- Step 1: FB Login Button -->
         <div id="fbLoginSection">
-          <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:12px;">
-            Login ជាមួយ Facebook Account របស់អ្នក ដើម្បី Auto-fill Access Token និង Pages List ។
+          <p style="font-size:0.82rem; color:var(--text-muted); margin-bottom:12px;">
+            ភ្ជាប់គណនី Facebook ឬ Paste Access Token ដើម្បីទាញយក Pages ទាំងអស់ដោយស្វ័យប្រវត្តិ។
           </p>
 
           <div class="form-group" style="margin-bottom: 10px;">
             <label class="form-label" style="display:flex; justify-content:space-between; align-items:center;">
               <span>🔑 Facebook App ID</span>
               <a href="https://developers.facebook.com/apps/" target="_blank"
-                style="font-size:0.75rem; color:var(--text-highlight); text-decoration:none;">+ បង្កើត App ID លើ FB
-                Developer</a>
+                style="font-size:0.75rem; color:var(--text-highlight); text-decoration:none;">+ Meta Developer Console</a>
             </label>
-            <input type="text" class="form-control" id="fbAppIdInput" value="854470550953066"
+            <input type="text" class="form-control" id="fbAppIdInput" value="1133687009486708"
               placeholder="បញ្ចូល FB App ID" />
           </div>
 
-          <!-- Inline Notice Banner -->
           <div id="appIdWarningNotice"
-            style="display:none; background: rgba(239,68,68,0.12); border: 1px solid rgba(239,68,68,0.3); color: #f87171; padding: 8px 12px; border-radius: 6px; font-size: 0.78rem; margin-bottom: 10px;">
+            style="display:none; background: rgba(239,68,68,0.12); border: 1px solid rgba(239,68,68,0.3); color: #f87171; padding: 8px 12px; border-radius: 8px; font-size: 0.78rem; margin-bottom: 10px;">
             ⚠️ មិនទាន់មាន App ID ទេ! សូមបញ្ចូល App ID ឬ ចុច <strong>"⚡ Demo Login"</strong> ខាងក្រោម។
           </div>
 
-          <!-- FB Login State: Logged Out -->
           <div id="fbLoginLoggedOut">
             <div style="display: flex; gap: 8px;">
               <button class="btn-fb-login" id="btnFBLogin" style="flex: 2;">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="white">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="white">
                   <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z" />
                 </svg>
                 Continue with Facebook
               </button>
               <button class="btn btn-secondary" id="btnDemoFBLogin" style="flex: 1; font-size:0.82rem;"
-                title="Login សាកល្បងភ្លាមៗដោយមិនបាច់ App ID">
-                ⚡ Demo Login
+                title="Login សាកល្បងភ្លាមៗដោយមិនបាច់ API">
+                ⚡ Demo
               </button>
             </div>
           </div>
 
-          <!-- FB Login State: Logged In Profile Card -->
           <div id="fbLoginLoggedIn" style="display:none;">
             <div class="fb-login-profile-card">
               <img id="modalFbAvatar" src="" alt="" class="fb-login-avatar" />
               <div class="fb-login-info">
                 <div id="modalFbName" style="font-weight:700;"></div>
-                <div id="modalFbEmail" style="font-size:0.78rem; color:var(--text-muted);"></div>
-                <div style="color:var(--fb-secondary); font-size:0.78rem; margin-top:2px;">✅ Connected to Facebook</div>
+                <div id="modalFbEmail" style="font-size:0.76rem; color:var(--text-muted);"></div>
+                <div style="color:#34d399; font-size:0.76rem; margin-top:2px;">✅ Connected to Facebook</div>
               </div>
               <button class="btn btn-sm btn-danger" id="btnFBLogout">Logout</button>
             </div>
           </div>
         </div>
 
-        <hr style="border:none; border-top:1px solid var(--border-color); margin:16px 0;" />
+        <hr class="modal-divider" />
 
-        <!-- Step 2: Select Default Posting Page -->
+        <!-- Step 2: Default Page Picker -->
         <div class="form-group">
           <label class="form-label">🏠 ជ្រើសរើស Default Facebook Page</label>
           <select class="form-control" id="pagePickerSelect">
@@ -451,63 +495,83 @@
 
         <!-- Manual Override & Direct Token Connect -->
         <details style="margin-bottom:12px;" open>
-          <summary
-            style="font-size:0.85rem; font-weight:600; color:var(--text-highlight); cursor:pointer; padding:6px 0;">🔑
-            គ្រប់គ្រង Multi-Page Tokens (ដូរ Page 1-Click ភ្លាមៗ)</summary>
-          <div
-            style="margin-top:10px; background: var(--bg-input); padding: 12px; border-radius: 8px; border: 1px solid var(--border-color);">
-
-            <!-- Active Page Token Form -->
+          <summary style="font-size:0.84rem; font-weight:600; color:var(--text-highlight); cursor:pointer; padding:6px 0;">
+            🔑 គ្រប់គ្រង Multi-Page Tokens &amp; Diagnostics
+          </summary>
+          <div class="modal-subpanel">
             <div class="form-group">
               <label class="form-label">Page / User Access Token</label>
               <input type="password" class="form-control" id="tokenInput"
-                placeholder="EAAM... ឬ EAAG... បញ្ចូល Access Token នៅទីនេះ" />
+                placeholder="EAA... បញ្ចូល User Token ឬ Page Access Token នៅទីនេះ" />
             </div>
             <div class="form-group">
-              <label class="form-label">Page ID</label>
-              <input type="text" class="form-control" id="pageIdInput" placeholder="1498126193563744" />
+              <label class="form-label">Page ID (ទាញស្វ័យប្រវត្តិពេលចុចភ្ជាប់)</label>
+              <input type="text" class="form-control" id="pageIdInput" placeholder="498002570059844" />
             </div>
-            <div style="display:flex; gap:8px; margin-bottom:12px;">
-              <button class="btn btn-secondary btn-sm" id="btnConnectViaToken" style="flex: 2;">
-                ⚡ ភ្ជាប់តាមរយ: Token នេះ (Connect Token)
+            <div style="display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
+              <button class="btn btn-primary btn-sm" id="btnConnectViaToken" style="flex: 2;">
+                ⚡ ភ្ជាប់ &amp; ផ្ទៀងផ្ទាត់ Token
               </button>
-              <button class="btn btn-primary btn-sm" id="btnSavePageProfile"
-                style="flex: 1; background:var(--fb-primary); border:none;">
-                💾 រក្សាទុក Page នេះ
+              <button class="btn btn-secondary btn-sm" id="btnVerifyToken" style="flex: 1;">
+                🔍 ឆែក Token
+              </button>
+              <button class="btn btn-secondary btn-sm" id="btnSavePageProfile" style="flex: 1;">
+                💾 រក្សាទុក Page
               </button>
             </div>
+
+            <!-- Live Token & Page Diagnostics Panel -->
+            <div id="fbDiagnosticsBox" class="fb-diag-panel" style="display:none;"></div>
 
             <!-- Saved Pages Quick Switcher -->
             <div style="margin-top:12px;">
               <label class="form-label"
-                style="font-size:0.8rem; font-weight:700; color:var(--text-main); display:flex; justify-content:space-between; align-items:center;">
-                <span>📋 បញ្ជី Page ដែលបាន Save ទុក ៖</span>
-                <span id="savedPagesCount" style="font-size:0.75rem; color:var(--fb-secondary); font-weight:normal;">(0
-                  Pages)</span>
+                style="font-size:0.78rem; font-weight:700; color:var(--text-main); display:flex; justify-content:space-between; align-items:center;">
+                <span>📋 បញ្ជី Page ដែលបាន Save ទុក</span>
+                <span id="savedPagesCount" style="font-size:0.74rem; color:#34d399; font-weight:600;">(0 Pages)</span>
               </label>
               <div id="savedPagesContainer"
-                style="display:flex; flex-direction:column; gap:6px; max-height:160px; overflow-y:auto; margin-top:6px;">
-                <!-- Dynamically rendered saved page items -->
+                style="display:flex; flex-direction:column; gap:6px; max-height:150px; overflow-y:auto; margin-top:6px;">
               </div>
             </div>
+          </div>
+        </details>
 
+        <!-- Permanent Never-Expiring Page Token Converter -->
+        <details style="margin-bottom:12px;">
+          <summary style="font-size:0.84rem; font-weight:600; color:#34d399; cursor:pointer; padding:6px 0;">
+            ♾️ បម្លែងជា Permanent Page Tokens (មិនចេះផុតកំណត់ — ប្រើបានរហូត)
+          </summary>
+          <div class="modal-subpanel">
+            <p style="font-size:0.75rem; color:var(--text-muted); margin-bottom:10px; line-height:1.45;">
+              Token ពី Graph API Explorer ផុតកំណត់ក្នុង ~២ ម៉ោង។ បញ្ចូល <strong>App Secret</strong> ១ ដងគត់ដើម្បីបម្លែង Pages ទាំងអស់ជា <strong>Permanent Page Tokens</strong> (App Secret ប្រើតែម្តងក្នុង Browser ហើយលុបចោលភ្លាម — មិន Save ទុកទេ!)។
+            </p>
+            <div class="form-group">
+              <label class="form-label" style="display:flex; justify-content:space-between; align-items:center;">
+                <span>🔐 Facebook App Secret (ប្រើតែ ១ ដង)</span>
+                <a href="https://developers.facebook.com/apps/1133687009486708/settings/basic/" target="_blank"
+                  style="font-size:0.72rem; color:var(--text-highlight); text-decoration:none;">🔗 យក App Secret</a>
+              </label>
+              <input type="password" class="form-control" id="fbAppSecretInput" autocomplete="off"
+                placeholder="Paste App Secret ពី App settings → Basic" />
+            </div>
+            <button class="btn btn-success btn-sm btn-full" id="btnExchangePermanentToken">
+              ♾️ បម្លែង Pages ទាំងអស់ជា Permanent Tokens (មិនចេះផុតកំណត់)
+            </button>
           </div>
         </details>
 
         <!-- Team & Testers Quick Guide Panel -->
         <details style="margin-bottom:12px;">
-          <summary style="font-size:0.82rem; color:var(--text-muted); cursor:pointer; padding:4px 0;">👥 របៀប Invite
-            បុគ្គលិក/មិត្តភក្តិ ឱ្យ 1-Click Login បានដូចដើម</summary>
-          <div
-            style="margin-top:8px; background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.2); padding: 12px; border-radius: 8px; font-size:0.8rem; line-height:1.5;">
-            <div style="font-weight:700; color:var(--fb-secondary); margin-bottom:4px;">💡 ណែនាំសម្រាប់ Team Member
-              Login ៖</div>
+          <summary style="font-size:0.8rem; color:var(--text-muted); cursor:pointer; padding:4px 0;">
+            👥 របៀប Invite បុគ្គលិក/មិត្តភក្តិ ឱ្យ Login បានដូចគ្នា
+          </summary>
+          <div class="modal-info-note">
             <ol style="margin:0; padding-left:18px; color:var(--text-main);">
-              <li>ចូលទៅកាន់ Meta Developer Roles ៖ <a href="https://developers.facebook.com/apps/854470550953066/roles/"
+              <li>ចូលទៅ Meta Developer Roles៖ <a href="https://developers.facebook.com/apps/1133687009486708/roles/"
                   target="_blank" style="color:var(--text-highlight);">Meta App Roles Dashboard</a></li>
-              <li>ចុចប៊ូតុង <strong>Add Testers</strong> ➡️ វាយ ID / ឈ្មោះ FB របស់បុគ្គលិក</li>
-              <li>ពេលពួកគាត់ Accept ៖ ពួកគាត់អាចចុច <strong>Continue with Facebook</strong> 1-Click Auto-Load Pages
-                បានភ្លាមៗ!</li>
+              <li>ចុច <strong>Add Testers</strong> ➡️ បញ្ចូល ID/ឈ្មោះ Facebook របស់បុគ្គលិក</li>
+              <li>ពេលពួកគាត់ Accept អាចចុច <strong>Continue with Facebook</strong> បានភ្លាម!</li>
             </ol>
           </div>
         </details>
@@ -515,21 +579,26 @@
         <!-- Simulation Mode Toggle -->
         <div class="form-group">
           <label class="custom-checkbox">
-            <input type="checkbox" id="useSimulationMode" checked />
-            <span>ប្រើ Simulation Mode (ផុសសាកល្បងដោយគ្មាន API)</span>
+            <input type="checkbox" id="useSimulationMode" />
+            <span>ប្រើ Simulation Mode (ផុសសាកល្បងក្នុង Browser — មិនផ្ញើទៅ Facebook ពិតទេ)</span>
           </label>
         </div>
 
         <!-- Status Banner -->
-        <div id="tokenStatusBanner"
-          style="background:var(--bg-input); padding:10px 14px; border-radius:6px; border:1px solid var(--border-color); font-size:0.8rem; display:flex; align-items:center; gap:8px;">
+        <div id="tokenStatusBanner" class="modal-status-banner">
           <span>💡</span>
-          <span id="tokenStatusText">Offline Simulation Mode Active — គ្មាន API Token ត្រូវការ</span>
+          <span id="tokenStatusText">Real API Mode — សូមភ្ជាប់ Facebook ឬ បញ្ចូល Page Access Token</span>
         </div>
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary modal-close-btn">បិទ</button>
-        <button class="btn btn-primary" id="btnSaveSettings">រក្សាទុក Settings</button>
+      <div class="modal-footer" style="justify-content:space-between;">
+        <div style="font-size:0.72rem; display:flex; gap:10px;">
+          <a href="./privacy.html" target="_blank" style="color:var(--text-muted); text-decoration:none;">Privacy Policy</a>
+          <a href="./data-deletion.html" target="_blank" style="color:var(--text-muted); text-decoration:none;">Data Deletion</a>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button class="btn btn-secondary modal-close-btn">បិទ</button>
+          <button class="btn btn-primary" id="btnSaveSettings">រក្សាទុក Settings</button>
+        </div>
       </div>
     </div>
   </div>
@@ -538,38 +607,37 @@
   <div class="modal-backdrop" id="groupManagerModal">
     <div class="modal-card">
       <div class="modal-header">
-        <h3><i data-lucide="users" style="color: var(--fb-primary);"></i> គ្រប់គ្រង Target Groups & Pages</h3>
+        <h3><i data-lucide="flag" style="color: var(--fb-primary);"></i> គ្រប់គ្រង Target Pages &amp; Groups</h3>
         <button class="btn-icon btn-secondary modal-close-btn">&times;</button>
       </div>
       <div class="modal-body">
         <div class="form-group">
-          <label class="form-label">ឈ្មោះ Target Group/Page</label>
-          <input type="text" class="form-control" id="newGroupNameInput" placeholder="ឧ. ក្រុមទិញលក់ ភ្នំពេញ" />
+          <label class="form-label">ឈ្មោះ Target Page/Group</label>
+          <input type="text" class="form-control" id="newGroupNameInput" placeholder="ឧ. Jinro Official Page" />
         </div>
 
         <div class="form-group">
-          <label class="form-label">Group/Page ID លើ Facebook</label>
-          <input type="text" class="form-control" id="newGroupIdInput" placeholder="ឧ. 129481928401" />
+          <label class="form-label">Page/Group ID លើ Facebook</label>
+          <input type="text" class="form-control" id="newGroupIdInput" placeholder="ឧ. 498002570059844" />
         </div>
 
         <div class="form-group">
           <label class="form-label">ប្រភេទ Target</label>
           <select class="form-control" id="newGroupTypeInput">
-            <option value="group">Facebook Group</option>
             <option value="page">Facebook Page</option>
+            <option value="group">Facebook Group</option>
           </select>
         </div>
 
-        <button class="btn btn-primary" id="btnAddGroupModalSubmit" style="width: 100%;">
+        <button class="btn btn-primary btn-full" id="btnAddGroupModalSubmit">
           + បន្ថែម Target ថ្មី
         </button>
 
-        <hr style="border: none; border-top: 1px solid var(--border-color); margin: 16px 0;" />
+        <hr class="modal-divider" />
 
-        <h4 style="font-size: 0.9rem; margin-bottom: 10px;">បញ្ជី Target Groups ទាំងអស់</h4>
+        <h4 style="font-size: 0.88rem; margin-bottom: 10px;">បញ្ជី Targets ទាំងអស់</h4>
         <div id="modalGroupsList"
-          style="max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;">
-          <!-- List rendered by JS -->
+          style="max-height: 200px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;">
         </div>
       </div>
       <div class="modal-footer">
@@ -584,16 +652,16 @@
       <div class="modal-header">
         <h3 style="display:flex;align-items:center;gap:8px;">
           <span
-            style="background: linear-gradient(135deg, #8b5cf6, #ec4899); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">✨
+            style="background: linear-gradient(135deg, #a78bfa, #f472b6); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">✨
             AI Khmer Caption Assistant</span>
         </h3>
         <button class="btn-icon btn-secondary modal-close-btn">&times;</button>
       </div>
       <div class="modal-body">
         <div class="form-group">
-          <label class="form-label">🎯 ជ្រើសរើសប្រភេទ Marketing Tone (Preset Template)</label>
+          <label class="form-label">🎯 ជ្រើសរើសប្រភេទ Marketing Tone</label>
           <select class="form-control" id="aiToneSelect">
-            <option value="promo">🔥 ការបញ្ចុះតម្លៃពិសេស (Promotion & Discount)</option>
+            <option value="promo">🔥 ការបញ្ចុះតម្លៃពិសេស (Promotion &amp; Discount)</option>
             <option value="new_arrival">✨ ទំនិញទើបមកដល់ (New Arrival)</option>
             <option value="urgency">⚡ ចំនួនមានកំណត់ / ជិតអស់ស្តុក (Urgency / Limited Stock)</option>
             <option value="review">⭐ ការពិពណ៌នាគុណភាព (Product Quality / Review)</option>
@@ -613,22 +681,22 @@
         </div>
 
         <div class="form-group">
-          <label class="form-label">លេខទូរស័ព្ទ / ទំនាក់ទំនង (Contact/Telegram)</label>
+          <label class="form-label">លេខទូរស័ព្ទ / Telegram</label>
           <input type="text" class="form-control" id="aiContactInfo" placeholder="ឧ. 012 345 678 / @mytelegram" />
         </div>
 
         <div class="form-group">
-          <label class="form-label">សារ Caption ដែល AI បានបង្កើត (Generated Caption)</label>
+          <label class="form-label">សារ Caption ដែល AI បានបង្កើត</label>
           <textarea class="form-control" id="aiGeneratedOutput" rows="6"
             placeholder="សារនឹងបង្ហាញនៅទីនេះ..."></textarea>
         </div>
       </div>
       <div class="modal-footer" style="display: flex; gap: 10px;">
         <button class="btn btn-secondary" id="btnGenerateAiCaption">
-          <i data-lucide="sparkles"></i> បង្កើតសារ (Generate)
+          <i data-lucide="sparkles"></i> បង្កើតសារ
         </button>
         <button class="btn btn-primary" id="btnApplyAiToGlobal">
-          <i data-lucide="check"></i> ដាក់ចូល Global Caption
+          <i data-lucide="check"></i> ដាក់ចូល Global
         </button>
         <button class="btn btn-success" id="btnApplyAiToAllPosts">
           <i data-lucide="layers"></i> ដាក់លើ Posts ទាំងអស់
@@ -637,18 +705,23 @@
     </div>
   </div>
 
+  <!-- Optional Local-Only Config (gitignored, safe for localhost convenience) -->
+  <script src="local-config.js" onerror="window.LOCAL_FB_CONFIG = null;"></script>
+
   <!-- Core App Logic JavaScript -->
   <script src="app.js"></script>
 
   <!-- Facebook SDK (loads async after page is ready) -->
   <script>
     window.fbAsyncInit = function () {
-      var savedAppId = '854470550953066';
+      var savedAppId = (window.LOCAL_FB_CONFIG && window.LOCAL_FB_CONFIG.appId) ? window.LOCAL_FB_CONFIG.appId : '1133687009486708';
       try {
         var saved = localStorage.getItem('FB_AUTOPOSTER_PERSIST_STATE');
         if (saved) {
           var parsed = JSON.parse(saved);
-          if (parsed.settings && parsed.settings.appId) savedAppId = parsed.settings.appId;
+          if (parsed.settings && parsed.settings.appId && parsed.settings.appId !== '854470550953066') {
+            savedAppId = parsed.settings.appId;
+          }
         }
       } catch (e) { }
       window.FB_APP_ID = savedAppId;
@@ -659,14 +732,12 @@
         xfbml: true,
         version: 'v20.0'
       });
-      // Check existing login status on page load
       FB.getLoginStatus(function (response) {
         if (window.handleFBStatusChange) {
           window.handleFBStatusChange(response);
         }
       });
     };
-    // Load the FB SDK asynchronously
     (function (d, s, id) {
       var js, fjs = d.getElementsByTagName(s)[0];
       if (d.getElementById(id)) return;
