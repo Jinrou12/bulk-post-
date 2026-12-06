@@ -19,7 +19,7 @@
   <!-- Facebook JavaScript SDK Root -->
   <div id="fb-root"></div>
 
-  <link rel="stylesheet" href="styles.css?v=20261206h" />
+  <link rel="stylesheet" href="styles.css?v=20261207a" />
 </head>
 
 <body>
@@ -218,93 +218,106 @@
           </div>
         </div>
 
-        <!-- 4. Global Caption & AI Assistant -->
+        <!-- 4. Global Caption Template (Clean & Uncluttered) -->
         <div class="card-box" id="thankYouCaptionBox">
           <div class="card-title">
             <div class="card-title-left">
               <span class="step-pill">4</span>
-              <span>Caption &amp; AI Assistant</span>
+              <span>Caption Template</span>
             </div>
             <button type="button" class="ty-reset-btn" id="btnLoadThankYouTemplate" title="ផ្ទុកទម្រង់ សូមថ្លែងអំណរគុណ ស្ដង់ដារ">
               🙏 ទម្រង់ដើម
             </button>
           </div>
 
-          <button class="btn btn-ai-gradient btn-full" id="btnOpenAiCaptionModal" style="margin-bottom: 10px;">
-            <i data-lucide="sparkles"></i>
-            <span>✨ បង្កើត Caption ជាមួយ AI</span>
+          <div class="form-group">
+            <textarea class="form-control ty-template-textarea" id="globalCaptionInput" rows="6"
+              placeholder="បញ្ចូលទម្រង់ Caption... អាចប្រើ {donors} និង {date_full}"></textarea>
+          </div>
+
+          <!-- Clean 2-Pill Variable Inserters (Donors + Combined Lunar/Solar Date) -->
+          <div class="ty-tag-row" title="ចុចដើម្បីបញ្ចូលអថេរស្វ័យប្រវត្តិ">
+            <button type="button" class="ty-tag-pill" data-placeholder="{donors}" title="បញ្ចូលឈ្មោះសប្បុរសជន (និងចំនួនលុយបើមាន)">+ ឈ្មោះ/លុយ</button>
+            <button type="button" class="ty-tag-pill" data-placeholder="{date_full}" title="បញ្ចូលកាលបរិច្ឆេទ ចន្ទគតិ + សុរិយគតិ ស្វ័យប្រវត្តិ">+ 📅 កាលបរិច្ឆេទ</button>
+          </div>
+
+          <div class="ty-date-preview" id="khmerDateAutoPreview" title="កាលបរិច្ឆេទ ចន្ទគតិ និង សុរិយគតិ ស្វ័យប្រវត្តិ"></div>
+
+          <!-- Single Clear Primary Action Button + Live % Progress Bar -->
+          <button class="btn btn-primary btn-full ty-apply-btn" id="btnApplyGlobalCaption">
+            <i data-lucide="zap"></i>
+            <span>ដាក់ទម្រង់លើ Posts ទាំងអស់</span>
           </button>
 
-          <div class="ty-auto-row">
-            <label class="custom-checkbox compact-checkbox">
-              <input type="checkbox" id="autoApplyTemplateCheckbox" checked />
-              <span>ដាក់ទម្រង់ស្វ័យប្រវត្តិ (Live លើ Posts)</span>
-            </label>
+          <div class="ty-progress-wrap ty-hidden" id="captionApplyProgressWrap" aria-live="polite">
+            <div class="ty-progress-meta">
+              <span id="captionApplyProgressLabel">កំពុងដាក់ទម្រង់...</span>
+              <strong id="captionApplyProgressPct">0%</strong>
+            </div>
+            <div class="ty-progress-track">
+              <div class="ty-progress-fill" id="captionApplyProgressFill" style="width: 0%;"></div>
+            </div>
           </div>
 
-          <div class="form-group">
-            <textarea class="form-control ty-template-textarea" id="globalCaptionInput" rows="7"
-              placeholder="បញ្ចូលទម្រង់ Caption... អាចប្រើ {donors} {date_full} {index}"></textarea>
-          </div>
+          <!-- Collapsible Advanced Settings & AI Assistant (keeps main card clean!) -->
+          <details class="ty-advanced-details" id="captionAdvancedDetails">
+            <summary>⚙️ កំណត់បន្ថែម &amp; AI</summary>
+            <div class="ty-options-panel">
+              <div class="ty-auto-row">
+                <label class="custom-checkbox compact-checkbox">
+                  <input type="checkbox" id="autoApplyTemplateCheckbox" checked />
+                  <span>ដាក់ទម្រង់ស្វ័យប្រវត្តិពេលទទួល Poster</span>
+                </label>
+              </div>
 
-          <div class="ty-tag-row" title="ចុចដើម្បីបញ្ចូលអថេរស្វ័យប្រវត្តិ">
-            <button type="button" class="ty-tag-pill" data-placeholder="{donors}">+ {donors} ឈ្មោះ/លុយ</button>
-            <button type="button" class="ty-tag-pill" data-placeholder="{date_full}">+ {date_full} ថ្ងៃ Auto</button>
-            <button type="button" class="ty-tag-pill" data-placeholder="{date_lunar}">+ ចន្ទគតិ</button>
-            <button type="button" class="ty-tag-pill" data-placeholder="{date_solar}">+ សុរិយគតិ</button>
-          </div>
+              <div class="ty-option-row">
+                <label for="captionDateModeSelect">កាលបរិច្ឆេទ (ចន្ទគតិ + សុរិយគតិ)</label>
+                <select class="form-control ty-mini-select" id="captionDateModeSelect">
+                  <option value="schedule" selected>តាមថ្ងៃ Schedule នៃ Post (Auto តាមថ្ងៃផុស)</option>
+                  <option value="today">ថ្ងៃនេះ (Auto ប្រចាំថ្ងៃ)</option>
+                  <option value="custom">ជ្រើសថ្ងៃផ្ទាល់ខ្លួន</option>
+                </select>
+              </div>
 
-          <!-- Auto Khmer Lunar/Solar Date & Donor Options -->
-          <div class="ty-options-panel">
-            <div class="ty-option-row">
-              <label for="captionDateModeSelect">កាលបរិច្ឆេទ Auto</label>
-              <select class="form-control ty-mini-select" id="captionDateModeSelect">
-                <option value="schedule" selected>តាមថ្ងៃ Schedule នៃ Post (Auto តាមថ្ងៃផុស)</option>
-                <option value="today">ថ្ងៃនេះ (Auto ប្រចាំថ្ងៃ)</option>
-                <option value="custom">ជ្រើសថ្ងៃផ្ទាល់ខ្លួន</option>
-              </select>
-            </div>
+              <div class="ty-option-row ty-hidden" id="captionCustomDateRow">
+                <label for="captionCustomDateInput">ជ្រើសថ្ងៃ</label>
+                <input type="date" class="form-control ty-mini-select" id="captionCustomDateInput" />
+              </div>
 
-            <div class="ty-option-row ty-hidden" id="captionCustomDateRow">
-              <label for="captionCustomDateInput">ជ្រើសថ្ងៃ</label>
-              <input type="date" class="form-control ty-mini-select" id="captionCustomDateInput" />
-            </div>
+              <div class="ty-option-row">
+                <label for="captionDonorScopeSelect">ឈ្មោះសប្បុរសជន</label>
+                <select class="form-control ty-mini-select" id="captionDonorScopeSelect">
+                  <option value="per_post">១ រូប = ឈ្មោះក្នុងរូបនោះ</option>
+                  <option value="batch_all">រួមឈ្មោះទាំងអស់ក្នុង Post តែមួយ</option>
+                </select>
+              </div>
 
-            <div class="ty-date-preview" id="khmerDateAutoPreview" title="កាលបរិច្ឆេទ ចន្ទគតិ និង សុរិយគតិ ស្វ័យប្រវត្តិ"></div>
-
-            <div class="ty-option-row">
-              <label for="captionDonorScopeSelect">ឈ្មោះសប្បុរសជន</label>
-              <select class="form-control ty-mini-select" id="captionDonorScopeSelect">
-                <option value="per_post">១ រូប = ឈ្មោះក្នុងរូបនោះ</option>
-                <option value="batch_all">រួមឈ្មោះទាំងអស់ក្នុង Post តែមួយ</option>
-              </select>
-            </div>
-
-            <div class="ty-col-map ty-hidden" id="captionColMapBox">
-              <div class="ty-col-grid">
-                <div>
-                  <label for="captionNameColSelect">Column ឈ្មោះ</label>
-                  <select class="form-control ty-mini-select" id="captionNameColSelect"></select>
-                </div>
-                <div>
-                  <label for="captionAmountColSelect">Column លុយ (បើមាន)</label>
-                  <select class="form-control ty-mini-select" id="captionAmountColSelect"></select>
+              <div class="ty-col-map ty-hidden" id="captionColMapBox">
+                <div class="ty-col-grid">
+                  <div>
+                    <label for="captionNameColSelect">Column ឈ្មោះ</label>
+                    <select class="form-control ty-mini-select" id="captionNameColSelect"></select>
+                  </div>
+                  <div>
+                    <label for="captionAmountColSelect">Column លុយ (បើមាន)</label>
+                    <select class="form-control ty-mini-select" id="captionAmountColSelect"></select>
+                  </div>
                 </div>
               </div>
+
+              <button class="btn btn-ai-gradient btn-full" id="btnOpenAiCaptionModal" style="margin-top: 2px;">
+                <i data-lucide="sparkles"></i>
+                <span>✨ បង្កើត Caption ជាមួយ AI</span>
+              </button>
+
+              <div class="hashtag-row" style="margin-bottom: 0;">
+                <button class="hashtag-pill" data-tag="#khmer">#khmer</button>
+                <button class="hashtag-pill" data-tag="#shop">#shop</button>
+                <button class="hashtag-pill" data-tag="#trending">#trending</button>
+                <button class="hashtag-pill" data-tag="#promotion">#promotion</button>
+              </div>
             </div>
-          </div>
-
-          <div class="hashtag-row">
-            <button class="hashtag-pill" data-tag="#khmer">#khmer</button>
-            <button class="hashtag-pill" data-tag="#shop">#shop</button>
-            <button class="hashtag-pill" data-tag="#trending">#trending</button>
-            <button class="hashtag-pill" data-tag="#promotion">#promotion</button>
-          </div>
-
-          <button class="btn btn-secondary btn-full" id="btnApplyGlobalCaption">
-            <i data-lucide="file-text"></i>
-            <span>ដាក់ Caption លើ Posts ទាំងអស់</span>
-          </button>
+          </details>
         </div>
       </aside>
 
@@ -365,6 +378,18 @@
               </button>
             </div>
           </div>
+        </div>
+
+        <!-- Studio Batch Progress Banner (shown with live % when receiving/updating many posters) -->
+        <div class="studio-progress-box sp-hidden" id="studioProgressBarBox" aria-live="polite">
+          <div class="studio-progress-head">
+            <span id="studioProgressTitle">⏳ កំពុងដំណើរការ...</span>
+            <strong id="studioProgressPct">0%</strong>
+          </div>
+          <div class="studio-progress-track">
+            <div class="studio-progress-fill" id="studioProgressFill" style="width: 0%;"></div>
+          </div>
+          <div class="studio-progress-sub" id="studioProgressSub"></div>
         </div>
 
         <!-- Posts Dynamic Studio Grid Container -->
@@ -815,7 +840,7 @@
   <script src="khmer-lunar.js?v=20261206f"></script>
 
   <!-- Core App Logic JavaScript -->
-  <script src="app.js?v=20261206j"></script>
+  <script src="app.js?v=20261207a"></script>
 
   <!-- Facebook SDK (loads async after page is ready) -->
   <script>

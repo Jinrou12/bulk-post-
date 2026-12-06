@@ -95,6 +95,15 @@ document.addEventListener('DOMContentLoaded', () => {
     captionColMapBox: document.getElementById('captionColMapBox'),
     captionNameColSelect: document.getElementById('captionNameColSelect'),
     captionAmountColSelect: document.getElementById('captionAmountColSelect'),
+    captionApplyProgressWrap: document.getElementById('captionApplyProgressWrap'),
+    captionApplyProgressLabel: document.getElementById('captionApplyProgressLabel'),
+    captionApplyProgressPct: document.getElementById('captionApplyProgressPct'),
+    captionApplyProgressFill: document.getElementById('captionApplyProgressFill'),
+    studioProgressBarBox: document.getElementById('studioProgressBarBox'),
+    studioProgressTitle: document.getElementById('studioProgressTitle'),
+    studioProgressPct: document.getElementById('studioProgressPct'),
+    studioProgressFill: document.getElementById('studioProgressFill'),
+    studioProgressSub: document.getElementById('studioProgressSub'),
 
     // Workspace Center & Toolbar
     selectAllCheckbox: document.getElementById('selectAllCheckbox'),
@@ -836,13 +845,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const k = window.KhmerLunar.fromDate(d);
         const toKh = window.KhmerLunar.toKhmerNum;
         const lunarShort = `${k.moonDay} ខែ${k.lunarMonth} • ថ្ងៃទី${toKh(k.solarDay)} ខែ${k.solarMonth}`;
+        const combinedShort = `${ddmmyyyy} • ${k.moonDay} ខែ${k.lunarMonth}`;
         const full = window.KhmerLunar.formatFull(d);
-        return { ddmmyyyy, lunarShort, full };
+        return { ddmmyyyy, lunarShort, combinedShort, full };
       } catch (err) {
         console.warn('[KhmerLunar] short format failed:', err);
       }
     }
-    return { ddmmyyyy, lunarShort: ddmmyyyy, full: ddmmyyyy };
+    return { ddmmyyyy, lunarShort: ddmmyyyy, combinedShort: ddmmyyyy, full: ddmmyyyy };
   };
 
   const formatKhmerDates = (date) => {
@@ -1212,47 +1222,135 @@ document.addEventListener('DOMContentLoaded', () => {
     return updated;
   };
 
-  // Zero-flicker live sync from #globalCaptionInput into existing unpublished Post cards + FB Preview
-  const liveSyncTemplateToPosts = (templateText, { force = false } = {}) => {
+  // Live % Progress Helpers (Card 4 Apply + Studio-Wide Batch Progress Banner)
+  let captionProgressHideTimer = null;
+  const setCaptionApplyProgress = (pct, label) => {
+    if (!DOM.captionApplyProgressWrap) return;
+    clearTimeout(captionProgressHideTimer);
+    const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    DOM.captionApplyProgressWrap.classList.remove('ty-hidden');
+    if (DOM.captionApplyProgressFill) DOM.captionApplyProgressFill.style.width = `${clamped}%`;
+    if (DOM.captionApplyProgressPct) DOM.captionApplyProgressPct.textContent = `${clamped}%`;
+    if (DOM.captionApplyProgressLabel && label) DOM.captionApplyProgressLabel.textContent = label;
+  };
+
+  const hideCaptionApplyProgress = (delayMs = 0) => {
+    if (!DOM.captionApplyProgressWrap) return;
+    clearTimeout(captionProgressHideTimer);
+    if (delayMs > 0) {
+      captionProgressHideTimer = setTimeout(() => {
+        DOM.captionApplyProgressWrap.classList.add('ty-hidden');
+      }, delayMs);
+    } else {
+      DOM.captionApplyProgressWrap.classList.add('ty-hidden');
+    }
+  };
+
+  let studioProgressHideTimer = null;
+  const setStudioProgress = (pct, title, sub = '') => {
+    if (!DOM.studioProgressBarBox) return;
+    clearTimeout(studioProgressHideTimer);
+    const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    DOM.studioProgressBarBox.classList.remove('sp-hidden');
+    if (DOM.studioProgressFill) DOM.studioProgressFill.style.width = `${clamped}%`;
+    if (DOM.studioProgressPct) DOM.studioProgressPct.textContent = `${clamped}%`;
+    if (DOM.studioProgressTitle && title) DOM.studioProgressTitle.textContent = title;
+    if (DOM.studioProgressSub) DOM.studioProgressSub.textContent = sub;
+  };
+
+  const hideStudioProgress = (delayMs = 0) => {
+    if (!DOM.studioProgressBarBox) return;
+    clearTimeout(studioProgressHideTimer);
+    if (delayMs > 0) {
+      studioProgressHideTimer = setTimeout(() => {
+        DOM.studioProgressBarBox.classList.add('sp-hidden');
+      }, delayMs);
+    } else {
+      DOM.studioProgressBarBox.classList.add('sp-hidden');
+    }
+  };
+
+  const nextUiFrame = () => new Promise(resolve => {
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve());
+    else setTimeout(resolve, 0);
+  });
+
+  // Chunked Async Apply with real-time % Progress (smooth even for 100-300+ Posters!)
+  let isApplyingGlobalCaption = false;
+  const applyTemplateToAllPostsWithProgress = async (templateText, { force = true } = {}) => {
+    if (isApplyingGlobalCaption) return 0;
     const raw = String(templateText == null ? '' : templateText);
     const trimmed = raw.trim();
-    let updatedCount = 0;
-    const updatedPostIds = new Set();
+    if (!trimmed || state.posts.length === 0) return 0;
 
-    mutateState(s => {
-      s.settings.captionTemplate = raw;
-      if (!trimmed || s.posts.length === 0) return;
-      if (!force && s.settings.captionAutoApply === false) return;
+    isApplyingGlobalCaption = true;
+    const btn = DOM.btnApplyGlobalCaption;
+    const btnSpan = btn ? btn.querySelector('span') : null;
+    const origLabel = btnSpan ? btnSpan.textContent : 'ដាក់ទម្រង់លើ Posts ទាំងអស់';
+    if (btn) btn.disabled = true;
 
-      const ctx = collectPosterHeadersAndSamples(s.posts);
-      s.posts.forEach((post, idx) => {
-        if (!post || post.status === 'published') return;
-        if (!force && post.captionManuallyEdited) return;
-        const rendered = renderCaptionFromTemplate(trimmed, post, idx, s.posts, ctx);
-        const changed = post.caption !== rendered.text || post.hasAutoDatePlaceholder !== rendered.hasDatePlaceholder;
-        post.caption = rendered.text;
-        post.lastAutoDates = rendered.dates;
-        post.hasAutoDatePlaceholder = rendered.hasDatePlaceholder;
-        if (force) post.captionManuallyEdited = false;
-        if (changed) {
-          updatedPostIds.add(post.id);
-          updatedCount++;
+    try {
+      const targets = state.posts.filter(p => p && p.status !== 'published');
+      const total = targets.length;
+      if (total === 0) {
+        mutateState(s => { s.settings.captionTemplate = raw; }, { save: true });
+        return 0;
+      }
+
+      const ctx = collectPosterHeadersAndSamples(state.posts);
+      const CHUNK_SIZE = total > 60 ? 15 : 10;
+      const showStudioBanner = total >= 20;
+      let processed = 0;
+
+      setCaptionApplyProgress(0, `កំពុងដាក់ទម្រង់... (0/${total})`);
+      if (showStudioBanner) {
+        setStudioProgress(0, `⚡ កំពុងដាក់ទម្រង់លើ Posts ទាំង ${total}...`, `0 / ${total} Posts`);
+      }
+
+      for (let i = 0; i < total; i += CHUNK_SIZE) {
+        const end = Math.min(total, i + CHUNK_SIZE);
+        for (let j = i; j < end; j++) {
+          const post = targets[j];
+          const globalIdx = state.posts.indexOf(post);
+          const rendered = renderCaptionFromTemplate(trimmed, post, globalIdx >= 0 ? globalIdx : j, state.posts, ctx);
+          post.caption = rendered.text;
+          post.lastAutoDates = rendered.dates;
+          post.hasAutoDatePlaceholder = rendered.hasDatePlaceholder;
+          if (force) post.captionManuallyEdited = false;
+
+          const ta = document.querySelector(`.post-caption-input[data-id="${post.id}"]`);
+          if (ta && ta.value !== post.caption) {
+            ta.value = post.caption;
+            ta.rows = Math.min(9, Math.max(4, String(post.caption || '').split('\n').length + 1));
+          }
+          processed++;
         }
-      });
-    }, { save: true });
 
-    if (updatedPostIds.size > 0) {
-      updatedPostIds.forEach(id => {
-        const post = state.posts.find(p => p.id === id);
-        const ta = document.querySelector(`.post-caption-input[data-id="${id}"]`);
-        if (post && ta && ta.value !== post.caption) {
-          ta.value = post.caption;
-          ta.rows = Math.min(9, Math.max(4, String(post.caption || '').split('\n').length + 1));
+        const pct = Math.round((processed / total) * 100);
+        setCaptionApplyProgress(pct, `កំពុងដាក់ទម្រង់... (${processed}/${total})`);
+        if (btnSpan) btnSpan.textContent = `កំពុងដាក់ទម្រង់... ${pct}%`;
+        if (showStudioBanner) {
+          setStudioProgress(pct, `⚡ កំពុងដាក់ទម្រង់លើ Posts (${processed}/${total})`, `${pct}% រួចរាល់`);
         }
-      });
-      renderFBPreview(state.activePreviewPostId);
+        await nextUiFrame();
+      }
+
+      mutateState(s => {
+        s.settings.captionTemplate = raw;
+      }, { save: true, renderPreview: true });
+
+      setCaptionApplyProgress(100, `✅ រួចរាល់ (${processed}/${total} Posts)`);
+      hideCaptionApplyProgress(2000);
+      if (showStudioBanner) {
+        setStudioProgress(100, `✅ បានដាក់ទម្រង់លើ ${processed} Posts រួចរាល់!`, '100%');
+        hideStudioProgress(2000);
+      }
+      return processed;
+    } finally {
+      if (btn) btn.disabled = false;
+      if (btnSpan) btnSpan.textContent = origLabel;
+      isApplyingGlobalCaption = false;
     }
-    return updatedCount;
   };
 
   // Create a Blank Text-Only Post (with optional ability to attach images later)
@@ -1727,8 +1825,7 @@ document.addEventListener('DOMContentLoaded', () => {
             <div class="post-number">
               <input type="checkbox" class="post-select-cb" data-id="${post.id}" ${post.selected ? 'checked' : ''} />
               <span class="post-title-label" data-id="${post.id}" title="ចុចដើម្បីមើល Preview">Post #${globalIndex}</span>
-              <span class="post-date-solar-chip" data-id="${post.id}" title="ថ្ងៃ/ខែ/ឆ្នាំ កំណត់ផុស">(${escapeHtml(shortDates.ddmmyyyy)})</span>
-              <span class="post-date-lunar-chip" data-id="${post.id}" title="${escapeHtml(shortDates.full)}">${escapeHtml(shortDates.lunarShort)}</span>
+              <span class="post-date-combined-chip" data-id="${post.id}" title="${escapeHtml(shortDates.full)}">📅 ${escapeHtml(shortDates.combinedShort)}</span>
               ${donorChipHtml}
             </div>
             <span class="status-badge ${escapeHtml(post.status)}">● ${getPostStatusLabel(post.status)}</span>
@@ -1841,14 +1938,12 @@ document.addEventListener('DOMContentLoaded', () => {
             const ta = document.querySelector(`.post-caption-input[data-id="${post.id}"]`);
             if (ta) ta.value = post.caption;
           }
-          // Live update dual date chips on this card header
+          // Live update unified date chip on this card header
           const updatedShort = formatShortPostDates(getEffectiveDateForPost(post));
-          const solarChip = document.querySelector(`.post-date-solar-chip[data-id="${post.id}"]`);
-          const lunarChip = document.querySelector(`.post-date-lunar-chip[data-id="${post.id}"]`);
-          if (solarChip) solarChip.textContent = `(${updatedShort.ddmmyyyy})`;
-          if (lunarChip) {
-            lunarChip.textContent = updatedShort.lunarShort;
-            lunarChip.title = updatedShort.full;
+          const combinedChip = document.querySelector(`.post-date-combined-chip[data-id="${post.id}"]`);
+          if (combinedChip) {
+            combinedChip.textContent = `📅 ${updatedShort.combinedShort}`;
+            combinedChip.title = updatedShort.full;
           }
           refreshKhmerDatePreview();
         }
@@ -1976,6 +2071,9 @@ document.addEventListener('DOMContentLoaded', () => {
     let loadedCount = 0;
     const totalImages = imageFiles.length;
     const newlyCreatedPosts = new Array(totalImages);
+    if (totalImages > 1) {
+      setStudioProgress(0, `📤 កំពុង Upload រូបភាព ${totalImages} សន្លឹក...`, `0 / ${totalImages}`);
+    }
 
     imageFiles.forEach((file, idx) => {
       const reader = new FileReader();
@@ -1985,6 +2083,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const meta = extracted ? { fields: {}, headers: [], nameHeader: '', sourceFileName: file.name } : null;
         newlyCreatedPosts[idx] = createPostObject(imgUrl, [], '', null, meta);
         loadedCount++;
+        if (totalImages > 1) {
+          const pct = Math.round((loadedCount / totalImages) * 100);
+          setStudioProgress(pct, `📤 កំពុង Upload រូបភាព (${loadedCount}/${totalImages})...`, `${pct}%`);
+        }
 
         if (loadedCount === totalImages) {
           const ordered = newlyCreatedPosts.filter(Boolean);
@@ -2000,6 +2102,10 @@ document.addEventListener('DOMContentLoaded', () => {
           }
           mutateState(null, { renderPosts: true, renderPreview: true, previewPostId: ordered[ordered.length - 1].id });
           syncCaptionTemplateUI();
+          if (totalImages > 1) {
+            setStudioProgress(100, `✅ បានបញ្ចូលរូបភាព ${totalImages} សន្លឹក រួចរាល់!`, '100%');
+            hideStudioProgress(1800);
+          }
           logMessage(`✅ បានបញ្ចូលរូបភាព Bulk ចំនួន ${totalImages} ➜ Posts ${totalImages} ត្រូវបានបង្កើតដោយជោគជ័យ!`, 'success');
           showToast(`បានបន្ថែមរូបភាព ${totalImages} ➜ បង្កើត ${totalImages} Posts!`, 'success');
           DOM.bulkFileInput.value = '';
@@ -2956,8 +3062,8 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
-    // Global Caption Apply Button (supports {donors}, {name}, {amount}, {date_full}, {date_lunar}, {date_solar}, {index})
-    DOM.btnApplyGlobalCaption.addEventListener('click', () => {
+    // Single Clear Global Caption Apply Button with live % Progress Bar (smooth for 100-300+ Posters!)
+    DOM.btnApplyGlobalCaption.addEventListener('click', async () => {
       if (state.posts.length === 0) {
         showToast('មិនទាន់មាន Post ទេ! សូម Upload រូបភាព ឬបង្កើត Text Post ជាមុនសិន។', 'warning');
         return;
@@ -2968,59 +3074,56 @@ document.addEventListener('DOMContentLoaded', () => {
         DOM.globalCaptionInput.focus();
         return;
       }
-      let updatedCount = 0;
-      mutateState(s => {
-        s.settings.captionTemplate = DOM.globalCaptionInput.value;
-        updatedCount = applyTemplateToTargetPosts(s.posts, captionText);
-      }, { renderPosts: true, renderPreview: true });
+      const updatedCount = await applyTemplateToAllPostsWithProgress(DOM.globalCaptionInput.value, { force: true });
       const skipped = state.posts.length - updatedCount;
       const msg = skipped > 0
-        ? `បានដាក់ទម្រង់ Caption លើ ${updatedCount} Posts (រំលង ${skipped} Published)!`
-        : `បានដាក់ទម្រង់ Caption លើ Posts ទាំង ${updatedCount}!`;
+        ? `✅ បានដាក់ទម្រង់ Caption លើ ${updatedCount} Posts (រំលង ${skipped} Published)!`
+        : `✅ បានដាក់ទម្រង់ Caption លើ Posts ទាំង ${updatedCount} រួចរាល់ 100%!`;
       logMessage(msg, 'success');
       showToast(msg, 'success');
     });
 
-    // Save & Live-Sync Caption Template as user types or pastes (zero-flicker debounced!)
+    // Save Caption Template quietly as user types/pastes (apply via 1-click button with % progress)
     let templateSaveTimer = null;
     if (DOM.globalCaptionInput) {
       DOM.globalCaptionInput.addEventListener('input', () => {
         clearTimeout(templateSaveTimer);
         templateSaveTimer = setTimeout(() => {
-          liveSyncTemplateToPosts(DOM.globalCaptionInput.value);
-        }, 220);
+          mutateState(s => {
+            s.settings.captionTemplate = DOM.globalCaptionInput.value;
+          }, { save: true });
+        }, 250);
       });
     }
 
-    // Load Default Thank-You Template Button (also live-syncs if Auto-Apply is checked!)
+    // Load Default Thank-You Template Button
     if (DOM.btnLoadThankYouTemplate) {
       DOM.btnLoadThankYouTemplate.addEventListener('click', () => {
         DOM.globalCaptionInput.value = DEFAULT_THANK_YOU_TEMPLATE;
-        const synced = liveSyncTemplateToPosts(DEFAULT_THANK_YOU_TEMPLATE);
+        mutateState(s => {
+          s.settings.captionTemplate = DEFAULT_THANK_YOU_TEMPLATE;
+        }, { save: true });
         DOM.globalCaptionInput.focus();
-        const msg = synced > 0
-          ? `🙏 បានផ្ទុកទម្រង់ "សូមថ្លែងអំណរគុណ" និងអាប់ដេតលើ ${synced} Posts!`
+        const msg = state.posts.length > 0
+          ? '🙏 បានផ្ទុកទម្រង់ដើម — ចុច "ដាក់ទម្រង់លើ Posts ទាំងអស់" ដើម្បីអនុវត្ត!'
           : '🙏 បានផ្ទុកទម្រង់ "សូមថ្លែងអំណរគុណ" រួចរាល់!';
         logMessage(msg, 'info');
-        showToast(msg, 'success', 2600);
+        showToast(msg, 'success', 2800);
       });
     }
 
-    // Auto-Apply Template Checkbox
+    // Auto-Apply Template Checkbox (applies when receiving new Posters from Bulk Poster)
     if (DOM.autoApplyTemplateCheckbox) {
       DOM.autoApplyTemplateCheckbox.addEventListener('change', (e) => {
         const checked = e.currentTarget.checked;
         mutateState(s => {
           s.settings.captionAutoApply = checked;
         }, { save: true });
-        if (checked && DOM.globalCaptionInput && DOM.globalCaptionInput.value.trim()) {
-          liveSyncTemplateToPosts(DOM.globalCaptionInput.value);
-        }
-        showToast(checked ? '✅ បើកការដាក់ទម្រង់ Live ស្វ័យប្រវត្តិលើ Posts' : '⏸️ បានបិទការដាក់ទម្រង់ស្វ័យប្រវត្តិ', 'info', 2200);
+        showToast(checked ? '✅ បើកការដាក់ទម្រង់ស្វ័យប្រវត្តិពេលទទួល Poster' : '⏸️ បានបិទការដាក់ទម្រង់ស្វ័យប្រវត្តិ', 'info', 2200);
       });
     }
 
-    // Dynamic Placeholder Pill Click (inserts at cursor inside #globalCaptionInput & live-syncs!)
+    // Dynamic Placeholder Pill Click (inserts {donors} or {date_full} at cursor inside #globalCaptionInput)
     document.querySelectorAll('#thankYouCaptionBox .ty-tag-pill').forEach(pill => {
       pill.addEventListener('click', (e) => {
         const token = e.currentTarget.dataset.placeholder;
@@ -3032,8 +3135,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const nextPos = start + token.length;
         ta.focus();
         try { ta.setSelectionRange(nextPos, nextPos); } catch (_) {}
-        liveSyncTemplateToPosts(ta.value);
-        showToast(`បានបញ្ចូល ${token}`, 'info', 1600);
+        mutateState(s => {
+          s.settings.captionTemplate = ta.value;
+        }, { save: true });
+        showToast(`បានបញ្ចូល ${token === '{date_full}' ? 'កាលបរិច្ឆេទ Auto' : 'ឈ្មោះ/លុយ'}`, 'info', 1600);
       });
     });
 
@@ -3079,15 +3184,17 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
-    // Donor Scope Selector (per_post | batch_all) — live-syncs Posts immediately!
+    // Donor Scope Selector (per_post | batch_all)
     if (DOM.captionDonorScopeSelect) {
-      DOM.captionDonorScopeSelect.addEventListener('change', (e) => {
+      DOM.captionDonorScopeSelect.addEventListener('change', async (e) => {
         const scope = e.currentTarget.value;
         mutateState(s => {
           s.settings.captionDonorScope = scope;
         }, { save: true });
-        const synced = DOM.globalCaptionInput ? liveSyncTemplateToPosts(DOM.globalCaptionInput.value) : 0;
-        const note = synced > 0 ? ` (អាប់ដេតលើ ${synced} Posts ភ្លាមៗ)` : '';
+        const synced = (state.posts.length > 0 && DOM.globalCaptionInput && DOM.globalCaptionInput.value.trim())
+          ? await applyTemplateToAllPostsWithProgress(DOM.globalCaptionInput.value, { force: true })
+          : 0;
+        const note = synced > 0 ? ` (${synced} Posts)` : '';
         showToast(
           scope === 'batch_all'
             ? `📋 រួមឈ្មោះទាំងអស់ក្នុង ១ Post${note}`
@@ -3098,7 +3205,7 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
-    // Excel Column Mapping Overrides (Name & Money) — live re-applies to Poster Posts!
+    // Excel Column Mapping Overrides (Name & Money) — re-applies to Poster Posts!
     const handleColMapChange = () => {
       const nameCol = DOM.captionNameColSelect ? DOM.captionNameColSelect.value : '';
       const amountCol = DOM.captionAmountColSelect ? DOM.captionAmountColSelect.value : '';
@@ -3117,14 +3224,14 @@ document.addEventListener('DOMContentLoaded', () => {
     if (DOM.captionNameColSelect) DOM.captionNameColSelect.addEventListener('change', handleColMapChange);
     if (DOM.captionAmountColSelect) DOM.captionAmountColSelect.addEventListener('change', handleColMapChange);
 
-    // Hashtags Pill click (also live-syncs!)
+    // Hashtags Pill click
     document.querySelectorAll('.hashtag-pill').forEach(pill => {
       pill.addEventListener('click', (e) => {
         const tag = e.currentTarget.dataset.tag;
         if (!tag) return;
         const cur = DOM.globalCaptionInput.value;
         DOM.globalCaptionInput.value = cur ? `${cur.trimEnd()} ${tag}` : tag;
-        liveSyncTemplateToPosts(DOM.globalCaptionInput.value);
+        mutateState(s => { s.settings.captionTemplate = DOM.globalCaptionInput.value; }, { save: true });
         DOM.globalCaptionInput.focus();
         showToast(`បានបន្ថែម Hashtag ${tag}`, 'info', 1800);
       });
@@ -3486,7 +3593,7 @@ document.addEventListener('DOMContentLoaded', () => {
           return;
         }
         DOM.globalCaptionInput.value = text;
-        liveSyncTemplateToPosts(text);
+        mutateState(s => { s.settings.captionTemplate = text; }, { save: true });
         DOM.aiCaptionModal.classList.remove('active');
         logMessage('បានដាក់ AI Caption ចូលក្នុង Global Caption Input', 'success');
         showToast('បានដាក់ AI Caption ចូល Global Input រួចរាល់!', 'success');
@@ -4467,7 +4574,9 @@ document.addEventListener('DOMContentLoaded', () => {
     mutateState(null, { renderPosts: true, renderPreview: true, previewPostId: newPosts[newPosts.length - 1].id });
     syncCaptionTemplateUI();
 
-    const captionNote = appliedCaptions > 0 ? ' + ដាក់ទម្រង់ថ្លែងអំណរគុណ & កាលបរិច្ឆេទ Auto រួចរាល់' : '';
+    const captionNote = appliedCaptions > 0 ? ' + ដាក់ទម្រង់ & កាលបរិច្ឆេទ Auto រួចរាល់' : '';
+    setStudioProgress(100, `✅ បានទទួល Poster ទាំង ${items.length} សន្លឹក រួចរាល់!`, '100%');
+    hideStudioProgress(2200);
     logMessage(`✅ បានទទួល Poster ${items.length} សន្លឹកពី Bulk Poster ➜ បង្កើត ${items.length} Posts${captionNote}!`, 'success');
     showToast(`📥 បានទទួល Poster ${items.length} សន្លឹក ➜ បង្កើត ${items.length} Posts${captionNote}!`, 'success', 4800);
     return items.length;
@@ -4494,7 +4603,8 @@ document.addEventListener('DOMContentLoaded', () => {
           ? d.headers.slice(0, 40).map(h => String(h || '').trim().slice(0, 120)).filter(Boolean)
           : [];
         const nameHeader = d.nameHeader ? String(d.nameHeader).trim().slice(0, 120) : '';
-        posterBridgeSessions.set(sessionId, { total, headers, nameHeader, items: new Array(total) });
+        posterBridgeSessions.set(sessionId, { total, received: 0, headers, nameHeader, items: new Array(total) });
+        setStudioProgress(0, `📥 កំពុងទទួល Poster ពី Bulk Poster (0/${total})...`, 'សូមរង់ចាំបន្តិច...');
         logMessage(`📥 កំពុងទទួល Poster ${total} សន្លឹកពី Bulk Poster Generator...`, 'info');
         showToast(`📥 កំពុងទទួល Poster ${total} សន្លឹក...`, 'info');
         break;
@@ -4514,12 +4624,16 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         try {
           const dataUrl = await posterBlobToJpegDataUrl(blob);
+          const wasEmpty = !session.items[index];
           session.items[index] = {
             dataUrl,
             name: d.name ? String(d.name).slice(0, 200) : '',
             fields: sanitizeBridgeFields(d.fields),
             nameHeader: d.nameHeader ? String(d.nameHeader).trim().slice(0, 120) : session.nameHeader
           };
+          if (wasEmpty) session.received = (session.received || 0) + 1;
+          const pct = Math.min(99, Math.round((session.received / session.total) * 100));
+          setStudioProgress(pct, `📥 កំពុងទទួល Poster ពី Bulk Poster (${session.received}/${session.total})...`, d.name ? String(d.name) : `${pct}%`);
           replyToPoster(event, { type: 'ACK', sessionId, index, ok: true });
         } catch (err) {
           console.warn('[PosterBridge] decode failed:', err);
@@ -4537,6 +4651,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       case 'BATCH_ABORT':
         if (posterBridgeSessions.delete(sessionId)) {
+          hideStudioProgress(0);
           logMessage('⚠️ ការបាញ់ Poster ពី Bulk Poster ត្រូវបានបោះបង់ (មិនបានបន្ថែម Post ណាមួយទេ)', 'warning');
         }
         break;

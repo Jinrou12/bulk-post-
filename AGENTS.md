@@ -73,6 +73,6 @@
 
 ## ស្ថានភាពបច្ចុប្បន្ន និងកិច្ចការត្រូវបន្ត (Active Session Milestone)
 * **គោលការណ៍ Rolling Snapshot**: ផ្នែកនេះត្រូវតែប្រើប្រព័ន្ធ **In-Place Overwrite** រក្សាត្រឹមតែ ៣-៤ បន្ទាត់សង្ខេបចុងក្រោយ (ហាម append logs នាំឱ្យឯកសាររីកធំ)។
-* **កាលបរិច្ឆេទ**: 2026-12-06
+* **កាលបរិច្ឆេទ**: 2026-12-07
 * **គម្រោង**: FB AutoPoster Pro (`bulk-post`)
-* **ការងារកំពុងបន្ត**: ថ្មី (`?v=20261206j`): បន្ថែម Live Template Sync (`liveSyncTemplateToPosts`) អាប់ដេត Caption លើ Posts ទាំងអស់ភ្លាមៗដោយមិនញាក់រូបពេលកែ/Paste ទម្រង់ក្នុងប្រអប់ទី ៤ + ការពារ Manual Edit & ការពារថ្ងៃកម្មវិធីបុណ្យថេរ (ផ្ទៀងផ្ទាត់ E2E 6/6 រួចរាល់) រួមជាមួយ `bulk-poster-sandy.vercel.app` Bridge, Dual Date Chips, Auto 1-Day, 1-Click រូបទី២,៣, និង `khmer-lunar.js`។
+* **ការងារកំពុងបន្ត**: ថ្មី (`?v=20261207a`): សម្រួលប្រអប់ទី ៤ (`Caption Template`) ឱ្យស្រឡះស្អាត — រួមចន្ទគតិ+សុរិយគតិជា `+ 📅 កាលបរិច្ឆេទ` (និង Badge តែ ១ `📅 DD/MM/YYYY • ១៣រោច ខែកត្តិក` លើក្បាល Post), ប៊ូតុងតែ ១ ជាមួយ Chunked `%` Progress Bar (`applyTemplateToAllPostsWithProgress` + Studio Progress Banner ពេលទទួល Poster ច្រើន), និងបត់លាក់ `⚙️ កំណត់បន្ថែម & AI` (ពិនិត្យ 140 DOM IDs + Syntax + Vercel Live រួចរាល់)។

@@ -2520,6 +2520,187 @@ body.light-theme #postsContainer .post-date-lunar-chip {
   border-color: rgba(5, 150, 105, 0.34);
 }
 
+/* Unified Single Date Chip (Solar + Lunar combined on Post Card Header — Scoped) */
+#postsContainer .post-date-combined-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 99px;
+  font-size: 0.69rem;
+  font-weight: 600;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  color: #7dd3fc;
+  white-space: nowrap;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+body.light-theme #postsContainer .post-date-combined-chip {
+  color: #0369a1;
+  background: rgba(14, 165, 233, 0.11);
+  border-color: rgba(2, 132, 199, 0.34);
+}
+
+/* Clean Card 4 Progress Bar & Collapsible Advanced Settings (Strictly Scoped) */
+#thankYouCaptionBox .ty-date-preview {
+  margin-bottom: 8px;
+}
+
+#thankYouCaptionBox .ty-apply-btn {
+  margin-bottom: 6px;
+}
+
+#thankYouCaptionBox .ty-progress-wrap {
+  margin-top: 2px;
+  margin-bottom: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--bg-input);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+#thankYouCaptionBox .ty-progress-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.7rem;
+  color: var(--text-main);
+  margin-bottom: 5px;
+}
+
+#thankYouCaptionBox .ty-progress-meta strong {
+  color: #38bdf8;
+  font-variant-numeric: tabular-nums;
+}
+
+#thankYouCaptionBox .ty-progress-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 99px;
+  background: rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+}
+
+#thankYouCaptionBox .ty-progress-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #3b82f6, #10b981);
+  transition: width 0.14s ease-out;
+}
+
+#thankYouCaptionBox .ty-advanced-details {
+  margin-top: 6px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-input);
+  overflow: hidden;
+}
+
+#thankYouCaptionBox .ty-advanced-details > summary {
+  padding: 7px 10px;
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  transition: var(--transition);
+}
+
+#thankYouCaptionBox .ty-advanced-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+#thankYouCaptionBox .ty-advanced-details > summary::after {
+  content: '▾';
+  font-size: 0.78rem;
+  transition: transform 0.18s ease;
+}
+
+#thankYouCaptionBox .ty-advanced-details[open] > summary::after {
+  transform: rotate(180deg);
+}
+
+#thankYouCaptionBox .ty-advanced-details > summary:hover {
+  color: var(--text-main);
+  background: rgba(148, 163, 184, 0.08);
+}
+
+#thankYouCaptionBox .ty-advanced-details .ty-options-panel {
+  margin-bottom: 0;
+  border: none;
+  border-top: 1px solid var(--border-color);
+  border-radius: 0;
+  background: transparent;
+}
+
+/* Studio-Wide Batch Progress Banner (Strictly Scoped) */
+#studioProgressBarBox.sp-hidden {
+  display: none !important;
+}
+
+#studioProgressBarBox {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  box-shadow: 0 4px 14px rgba(14, 165, 233, 0.12);
+}
+
+body.light-theme #studioProgressBarBox {
+  background: #f0f9ff;
+  border-color: rgba(2, 132, 199, 0.35);
+}
+
+#studioProgressBarBox .studio-progress-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-main);
+  margin-bottom: 6px;
+}
+
+#studioProgressBarBox .studio-progress-head strong {
+  color: #38bdf8;
+  font-variant-numeric: tabular-nums;
+}
+
+body.light-theme #studioProgressBarBox .studio-progress-head strong {
+  color: #0284c7;
+}
+
+#studioProgressBarBox .studio-progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 99px;
+  background: rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+}
+
+#studioProgressBarBox .studio-progress-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #0ea5e9, #10b981);
+  transition: width 0.14s ease-out;
+}
+
+#studioProgressBarBox .studio-progress-sub {
+  margin-top: 5px;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
 /* Responsive Adjustments */
 @media (max-width: 1220px) {
   .app-body {
