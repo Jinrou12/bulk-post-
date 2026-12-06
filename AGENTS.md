@@ -75,4 +75,4 @@
 * **គោលការណ៍ Rolling Snapshot**: ផ្នែកនេះត្រូវតែប្រើប្រព័ន្ធ **In-Place Overwrite** រក្សាត្រឹមតែ ៣-៤ បន្ទាត់សង្ខេបចុងក្រោយ (ហាម append logs នាំឱ្យឯកសាររីកធំ)។
 * **កាលបរិច្ឆេទ**: 2026-12-06
 * **គម្រោង**: FB AutoPoster Pro (`bulk-post`)
-* **ការងារកំពុងបន្ត**: បានដំឡើង Midnight Pro Studio + Multi-Page 3-Mode (Public/Draft/Schedule) + Permanent Page Token Converter + privacy.html & data-deletion.html ហើយ Commit/Push ឡើង GitHub/Vercel — រង់ចាំបងដាក់ Privacy URL បើក Live Mode លើ Meta App (`1133687009486708`) និងបម្លែង Permanent Page Token!
+* **ការងារកំពុងបន្ត**: បានជួសជុលប៊ូតុងទាំង ៥៥/៥៥ + បន្ថែម Studio Toast & Loading Spinners + Scheduler 1s Countdown/Engine Tab + Auto-Bump Schedule + Safe Blob Export (Strip Tokens) + Safe Clear Posts Only + Modal Escape/Backdrop Close (10/10 E2E Tests Passed) និង Deploy ឡើង GitHub/Vercel រួចរាល់!

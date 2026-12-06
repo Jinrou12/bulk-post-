@@ -338,7 +338,7 @@
             </div>
 
             <!-- Realistic Facebook Feed Card -->
-            <div class="fb-feed-card">
+            <div class="fb-feed-card" id="fbPreviewCard">
               <div class="fb-card-header">
                 <div class="fb-user-info">
                   <div class="fb-avatar" id="fbPreviewAvatar">FB</div>
@@ -369,9 +369,9 @@
 
               <!-- Facebook Card Bottom Actions -->
               <div class="fb-card-actions">
-                <button class="fb-action-btn" type="button"><i data-lucide="thumbs-up" style="width: 15px; height: 15px;"></i> Like</button>
-                <button class="fb-action-btn" type="button"><i data-lucide="message-square" style="width: 15px; height: 15px;"></i> Comment</button>
-                <button class="fb-action-btn" type="button"><i data-lucide="share-2" style="width: 15px; height: 15px;"></i> Share</button>
+                <button class="fb-action-btn" data-preview-action="like" type="button"><i data-lucide="thumbs-up" style="width: 15px; height: 15px;"></i> <span>Like</span></button>
+                <button class="fb-action-btn" data-preview-action="comment" type="button"><i data-lucide="message-square" style="width: 15px; height: 15px;"></i> <span>Comment</span></button>
+                <button class="fb-action-btn" data-preview-action="share" type="button"><i data-lucide="share-2" style="width: 15px; height: 15px;"></i> <span>Share</span></button>
               </div>
             </div>
           </div>
@@ -704,6 +704,9 @@
       </div>
     </div>
   </div>
+
+  <!-- Studio Toast Notification Stack -->
+  <div id="studioToastContainer" class="studio-toast-container" aria-live="polite" aria-atomic="true"></div>
 
   <!-- Optional Local-Only Config (gitignored, safe for localhost convenience) -->
   <script src="local-config.js" onerror="window.LOCAL_FB_CONFIG = null;"></script>
