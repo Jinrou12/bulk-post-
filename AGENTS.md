@@ -75,4 +75,4 @@
 * **គោលការណ៍ Rolling Snapshot**: ផ្នែកនេះត្រូវតែប្រើប្រព័ន្ធ **In-Place Overwrite** រក្សាត្រឹមតែ ៣-៤ បន្ទាត់សង្ខេបចុងក្រោយ (ហាម append logs នាំឱ្យឯកសាររីកធំ)។
 * **កាលបរិច្ឆេទ**: 2026-12-06
 * **គម្រោង**: FB AutoPoster Pro (`bulk-post`)
-* **ការងារកំពុងបន្ត**: ថ្មី (`?v=20261206i`): បន្ថែម `https://bulk-poster-sandy.vercel.app` ចូល `POSTER_BRIDGE_ORIGINS` ដើម្បីឱ្យ Live `bulk-poster-sandy.vercel.app` ➜ `bulk-post.vercel.app` ផ្ញើរូប + ឈ្មោះ/លុយបានជោគជ័យ រួមជាមួយ Dual Date Chips, Auto-recalculate 1 Day, 1-Click រូបទី២,៣, និងទម្រង់ «សូមថ្លែងអំណរគុណ» + `khmer-lunar.js`។
+* **ការងារកំពុងបន្ត**: ថ្មី (`?v=20261206j`): បន្ថែម Live Template Sync (`liveSyncTemplateToPosts`) អាប់ដេត Caption លើ Posts ទាំងអស់ភ្លាមៗដោយមិនញាក់រូបពេលកែ/Paste ទម្រង់ក្នុងប្រអប់ទី ៤ + ការពារ Manual Edit & ការពារថ្ងៃកម្មវិធីបុណ្យថេរ (ផ្ទៀងផ្ទាត់ E2E 6/6 រួចរាល់) រួមជាមួយ `bulk-poster-sandy.vercel.app` Bridge, Dual Date Chips, Auto 1-Day, 1-Click រូបទី២,៣, និង `khmer-lunar.js`។

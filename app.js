@@ -1030,6 +1030,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const renderCaptionFromTemplate = (templateText, post, postIndex, allPosts = state.posts, batchContext = null) => {
     const tpl = String(templateText || '');
+    const hasDatePlaceholder = /\{date_(?:full|lunar|solar)\}/i.test(tpl);
     const dates = formatKhmerDates(getEffectiveDateForPost(post));
     const ctx = batchContext || collectPosterHeadersAndSamples(allPosts);
     const donorInfo = extractDonorFromPost(post, ctx);
@@ -1046,7 +1047,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Trim dangling spaces on lines where optional {amount} resolved to empty
     out = out.replace(/[ \t]+\n/g, '\n').replace(/[ \t]+$/g, '');
-    return { text: out, dates };
+    return { text: out, dates: hasDatePlaceholder ? dates : null, hasDatePlaceholder };
   };
 
   const KHMER_FULL_DATE_LINE_RE = /ថ្ងៃ(?:អាទិត្យ|ចន្ទ|អង្គារ|ពុធ|ព្រហស្បតិ៍|សុក្រ|សៅរ៍)\s+[០-៩]+(?:កើត|រោច)\s+ខែ[^\n]+?ពុទ្ធសករាជ\s+[០-៩]+\s+ត្រូវនឹងថ្ងៃទី[០-៩]+\s+ខែ[^\n]+?ឆ្នាំ[០-៩]+/g;
@@ -1055,6 +1056,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const syncPostAutoDate = (post) => {
     if (!post || post.status === 'published' || !post.caption) return false;
+    // Never overwrite hardcoded ceremony dates when the template has no {date_*} placeholder
+    if (post.hasAutoDatePlaceholder === false) return false;
 
     const nextDates = formatKhmerDates(getEffectiveDateForPost(post));
     let updated = post.caption;
@@ -1189,20 +1192,67 @@ document.addEventListener('DOMContentLoaded', () => {
     DOM.captionAmountColSelect.value = (prevAmtSetting === '__none__' || headers.includes(prevAmtSetting)) ? prevAmtSetting : '';
   };
 
-  const applyTemplateToTargetPosts = (targetPosts, templateText = null) => {
+  const applyTemplateToTargetPosts = (targetPosts, templateText = null, options = {}) => {
     const tpl = (templateText !== null ? templateText : (DOM.globalCaptionInput ? DOM.globalCaptionInput.value : state.settings.captionTemplate)) || '';
     if (!tpl.trim() || !Array.isArray(targetPosts) || targetPosts.length === 0) return 0;
+    const respectManualEdits = !!options.respectManualEdits;
     const ctx = collectPosterHeadersAndSamples(state.posts);
     let updated = 0;
     targetPosts.forEach((post) => {
       if (!post || post.status === 'published') return;
+      if (respectManualEdits && post.captionManuallyEdited) return;
       const idx = state.posts.indexOf(post);
       const rendered = renderCaptionFromTemplate(tpl, post, idx >= 0 ? idx : updated, state.posts, ctx);
       post.caption = rendered.text;
       post.lastAutoDates = rendered.dates;
+      post.hasAutoDatePlaceholder = rendered.hasDatePlaceholder;
+      if (!respectManualEdits) post.captionManuallyEdited = false;
       updated++;
     });
     return updated;
+  };
+
+  // Zero-flicker live sync from #globalCaptionInput into existing unpublished Post cards + FB Preview
+  const liveSyncTemplateToPosts = (templateText, { force = false } = {}) => {
+    const raw = String(templateText == null ? '' : templateText);
+    const trimmed = raw.trim();
+    let updatedCount = 0;
+    const updatedPostIds = new Set();
+
+    mutateState(s => {
+      s.settings.captionTemplate = raw;
+      if (!trimmed || s.posts.length === 0) return;
+      if (!force && s.settings.captionAutoApply === false) return;
+
+      const ctx = collectPosterHeadersAndSamples(s.posts);
+      s.posts.forEach((post, idx) => {
+        if (!post || post.status === 'published') return;
+        if (!force && post.captionManuallyEdited) return;
+        const rendered = renderCaptionFromTemplate(trimmed, post, idx, s.posts, ctx);
+        const changed = post.caption !== rendered.text || post.hasAutoDatePlaceholder !== rendered.hasDatePlaceholder;
+        post.caption = rendered.text;
+        post.lastAutoDates = rendered.dates;
+        post.hasAutoDatePlaceholder = rendered.hasDatePlaceholder;
+        if (force) post.captionManuallyEdited = false;
+        if (changed) {
+          updatedPostIds.add(post.id);
+          updatedCount++;
+        }
+      });
+    }, { save: true });
+
+    if (updatedPostIds.size > 0) {
+      updatedPostIds.forEach(id => {
+        const post = state.posts.find(p => p.id === id);
+        const ta = document.querySelector(`.post-caption-input[data-id="${id}"]`);
+        if (post && ta && ta.value !== post.caption) {
+          ta.value = post.caption;
+          ta.rows = Math.min(9, Math.max(4, String(post.caption || '').split('\n').length + 1));
+        }
+      });
+      renderFBPreview(state.activePreviewPostId);
+    }
+    return updatedCount;
   };
 
   // Create a Blank Text-Only Post (with optional ability to attach images later)
@@ -1216,6 +1266,7 @@ document.addEventListener('DOMContentLoaded', () => {
           const rendered = renderCaptionFromTemplate(tpl, newPost, s.posts.length - 1, s.posts);
           newPost.caption = rendered.text;
           newPost.lastAutoDates = rendered.dates;
+          newPost.hasAutoDatePlaceholder = rendered.hasDatePlaceholder;
         }
       }
     }, { renderPosts: true, renderPreview: true, previewPostId: newPost.id });
@@ -1763,6 +1814,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const post = state.posts.find(p => p.id === id);
         if (post) {
           post.caption = val;
+          post.captionManuallyEdited = true;
           if (state.activePreviewPostId === post.id) renderFBPreview(post.id);
           clearTimeout(postCaptionSaveTimer);
           postCaptionSaveTimer = setTimeout(() => {
@@ -2929,29 +2981,28 @@ document.addEventListener('DOMContentLoaded', () => {
       showToast(msg, 'success');
     });
 
-    // Save Caption Template continuously as user types (debounced)
+    // Save & Live-Sync Caption Template as user types or pastes (zero-flicker debounced!)
     let templateSaveTimer = null;
     if (DOM.globalCaptionInput) {
       DOM.globalCaptionInput.addEventListener('input', () => {
         clearTimeout(templateSaveTimer);
         templateSaveTimer = setTimeout(() => {
-          mutateState(s => {
-            s.settings.captionTemplate = DOM.globalCaptionInput.value;
-          }, { save: true });
-        }, 250);
+          liveSyncTemplateToPosts(DOM.globalCaptionInput.value);
+        }, 220);
       });
     }
 
-    // Load Default Thank-You Template Button
+    // Load Default Thank-You Template Button (also live-syncs if Auto-Apply is checked!)
     if (DOM.btnLoadThankYouTemplate) {
       DOM.btnLoadThankYouTemplate.addEventListener('click', () => {
         DOM.globalCaptionInput.value = DEFAULT_THANK_YOU_TEMPLATE;
-        mutateState(s => {
-          s.settings.captionTemplate = DEFAULT_THANK_YOU_TEMPLATE;
-        }, { save: true });
+        const synced = liveSyncTemplateToPosts(DEFAULT_THANK_YOU_TEMPLATE);
         DOM.globalCaptionInput.focus();
-        logMessage('🙏 បានផ្ទុកទម្រង់ "សូមថ្លែងអំណរគុណ" ស្ដង់ដារ!', 'info');
-        showToast('🙏 បានផ្ទុកទម្រង់ "សូមថ្លែងអំណរគុណ" រួចរាល់!', 'success', 2600);
+        const msg = synced > 0
+          ? `🙏 បានផ្ទុកទម្រង់ "សូមថ្លែងអំណរគុណ" និងអាប់ដេតលើ ${synced} Posts!`
+          : '🙏 បានផ្ទុកទម្រង់ "សូមថ្លែងអំណរគុណ" រួចរាល់!';
+        logMessage(msg, 'info');
+        showToast(msg, 'success', 2600);
       });
     }
 
@@ -2962,11 +3013,14 @@ document.addEventListener('DOMContentLoaded', () => {
         mutateState(s => {
           s.settings.captionAutoApply = checked;
         }, { save: true });
-        showToast(checked ? '✅ បើកការដាក់ទម្រង់ស្វ័យប្រវត្តិពេលទទួល Poster' : '⏸️ បានបិទការដាក់ទម្រង់ស្វ័យប្រវត្តិ', 'info', 2200);
+        if (checked && DOM.globalCaptionInput && DOM.globalCaptionInput.value.trim()) {
+          liveSyncTemplateToPosts(DOM.globalCaptionInput.value);
+        }
+        showToast(checked ? '✅ បើកការដាក់ទម្រង់ Live ស្វ័យប្រវត្តិលើ Posts' : '⏸️ បានបិទការដាក់ទម្រង់ស្វ័យប្រវត្តិ', 'info', 2200);
       });
     }
 
-    // Dynamic Placeholder Pill Click (inserts at cursor inside #globalCaptionInput)
+    // Dynamic Placeholder Pill Click (inserts at cursor inside #globalCaptionInput & live-syncs!)
     document.querySelectorAll('#thankYouCaptionBox .ty-tag-pill').forEach(pill => {
       pill.addEventListener('click', (e) => {
         const token = e.currentTarget.dataset.placeholder;
@@ -2978,9 +3032,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const nextPos = start + token.length;
         ta.focus();
         try { ta.setSelectionRange(nextPos, nextPos); } catch (_) {}
-        mutateState(s => {
-          s.settings.captionTemplate = ta.value;
-        }, { save: true });
+        liveSyncTemplateToPosts(ta.value);
         showToast(`បានបញ្ចូល ${token}`, 'info', 1600);
       });
     });
@@ -3027,19 +3079,21 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
-    // Donor Scope Selector (per_post | batch_all)
+    // Donor Scope Selector (per_post | batch_all) — live-syncs Posts immediately!
     if (DOM.captionDonorScopeSelect) {
       DOM.captionDonorScopeSelect.addEventListener('change', (e) => {
         const scope = e.currentTarget.value;
         mutateState(s => {
           s.settings.captionDonorScope = scope;
         }, { save: true });
+        const synced = DOM.globalCaptionInput ? liveSyncTemplateToPosts(DOM.globalCaptionInput.value) : 0;
+        const note = synced > 0 ? ` (អាប់ដេតលើ ${synced} Posts ភ្លាមៗ)` : '';
         showToast(
           scope === 'batch_all'
-            ? '📋 រួមឈ្មោះទាំងអស់ក្នុង ១ Post — ចុច "ដាក់ Caption លើ Posts ទាំងអស់" ដើម្បីអនុវត្ត'
-            : '👤 ១ រូប = ឈ្មោះក្នុងរូបនោះ — ចុច "ដាក់ Caption លើ Posts ទាំងអស់" ដើម្បីអនុវត្ត',
-          'info',
-          3000
+            ? `📋 រួមឈ្មោះទាំងអស់ក្នុង ១ Post${note}`
+            : `👤 ១ រូប = ឈ្មោះក្នុងរូបនោះ${note}`,
+          'success',
+          2600
         );
       });
     }
@@ -3063,14 +3117,14 @@ document.addEventListener('DOMContentLoaded', () => {
     if (DOM.captionNameColSelect) DOM.captionNameColSelect.addEventListener('change', handleColMapChange);
     if (DOM.captionAmountColSelect) DOM.captionAmountColSelect.addEventListener('change', handleColMapChange);
 
-    // Hashtags Pill click
+    // Hashtags Pill click (also live-syncs!)
     document.querySelectorAll('.hashtag-pill').forEach(pill => {
       pill.addEventListener('click', (e) => {
         const tag = e.currentTarget.dataset.tag;
         if (!tag) return;
         const cur = DOM.globalCaptionInput.value;
         DOM.globalCaptionInput.value = cur ? `${cur.trimEnd()} ${tag}` : tag;
-        mutateState(s => { s.settings.captionTemplate = DOM.globalCaptionInput.value; }, { save: true });
+        liveSyncTemplateToPosts(DOM.globalCaptionInput.value);
         DOM.globalCaptionInput.focus();
         showToast(`បានបន្ថែម Hashtag ${tag}`, 'info', 1800);
       });
@@ -3432,7 +3486,7 @@ document.addEventListener('DOMContentLoaded', () => {
           return;
         }
         DOM.globalCaptionInput.value = text;
-        mutateState(s => { s.settings.captionTemplate = text; }, { save: true });
+        liveSyncTemplateToPosts(text);
         DOM.aiCaptionModal.classList.remove('active');
         logMessage('បានដាក់ AI Caption ចូលក្នុង Global Caption Input', 'success');
         showToast('បានដាក់ AI Caption ចូល Global Input រួចរាល់!', 'success');
