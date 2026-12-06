@@ -75,4 +75,4 @@
 * **គោលការណ៍ Rolling Snapshot**: ផ្នែកនេះត្រូវតែប្រើប្រព័ន្ធ **In-Place Overwrite** រក្សាត្រឹមតែ ៣-៤ បន្ទាត់សង្ខេបចុងក្រោយ (ហាម append logs នាំឱ្យឯកសាររីកធំ)។
 * **កាលបរិច្ឆេទ**: 2026-12-06
 * **គម្រោង**: FB AutoPoster Pro (`bulk-post`)
-* **ការងារកំពុងបន្ត**: បានជួសជុលប៊ូតុងទាំង ៥៥/៥៥ + បន្ថែម Studio Toast & Loading Spinners + Scheduler 1s Countdown/Engine Tab + Auto-Bump Schedule + Safe Blob Export (Strip Tokens) + Safe Clear Posts Only + Modal Escape/Backdrop Close (10/10 E2E Tests Passed) និង Deploy ឡើង GitHub/Vercel រួចរាល់!
+* **ការងារកំពុងបន្ត**: បានជួសជុលប៊ូតុង Bulk Toolbar ទាំង ៤ (`លុប`/`Draft`/`Schedule`/`Public`) ដោយបន្ថែម Studio Confirm Modal (ជំនួស browser confirm) + Dynamic Count Labels `(N)` + Stale Schedule Auto-Bump + Cache-Buster `?v=20261206b` & Inline Toast Guard (58/58 Buttons Wired, 11/11 E2E Tests Passed) និង Deploy ឡើង GitHub/Vercel រួចរាល់!

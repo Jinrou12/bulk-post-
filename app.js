@@ -173,9 +173,16 @@ document.addEventListener('DOMContentLoaded', () => {
     btnApplyAiToGlobal: document.getElementById('btnApplyAiToGlobal'),
     btnApplyAiToAllPosts: document.getElementById('btnApplyAiToAllPosts'),
 
-    // Preview Card & Studio Toast Container
+    // Preview Card, Confirm Modal & Studio Toast Container
     fbPreviewCard: document.getElementById('fbPreviewCard'),
-    studioToastContainer: document.getElementById('studioToastContainer')
+    studioToastContainer: document.getElementById('studioToastContainer'),
+    studioConfirmModal: document.getElementById('studioConfirmModal'),
+    studioConfirmTitle: document.getElementById('studioConfirmTitle'),
+    studioConfirmMessage: document.getElementById('studioConfirmMessage'),
+    studioConfirmMeta: document.getElementById('studioConfirmMeta'),
+    btnStudioConfirmClose: document.getElementById('btnStudioConfirmClose'),
+    btnStudioConfirmCancel: document.getElementById('btnStudioConfirmCancel'),
+    btnStudioConfirmOk: document.getElementById('btnStudioConfirmOk')
   };
 
   const FB_GRAPH_BASE = 'https://graph.facebook.com/v20.0';
@@ -280,6 +287,90 @@ document.addEventListener('DOMContentLoaded', () => {
       btnEl.innerHTML = origHtml;
       refreshIcons();
     }
+  };
+
+  // In-App Studio Confirm Modal (replaces native window.confirm so Chrome can never silently suppress it!)
+  let activeConfirmResolver = null;
+
+  const resolveStudioConfirm = (accepted) => {
+    if (DOM.studioConfirmModal) DOM.studioConfirmModal.classList.remove('active');
+    const resolver = activeConfirmResolver;
+    activeConfirmResolver = null;
+    if (typeof resolver === 'function') resolver(!!accepted);
+  };
+
+  const showStudioConfirm = ({
+    title = 'បញ្ជាក់សកម្មភាព',
+    message = '',
+    metaLines = [],
+    confirmText = 'យល់ព្រម',
+    cancelText = 'បោះបង់',
+    confirmVariant = 'primary'
+  } = {}) => {
+    // Fallback if modal element is absent
+    if (!DOM.studioConfirmModal || !DOM.btnStudioConfirmOk) {
+      return Promise.resolve(confirm(message));
+    }
+
+    // Cancel any previous pending confirm dialog safely
+    if (activeConfirmResolver) resolveStudioConfirm(false);
+
+    if (DOM.studioConfirmTitle) DOM.studioConfirmTitle.textContent = title;
+    if (DOM.studioConfirmMessage) DOM.studioConfirmMessage.textContent = message;
+
+    if (DOM.studioConfirmMeta) {
+      const validLines = (metaLines || []).filter(Boolean);
+      if (validLines.length > 0) {
+        DOM.studioConfirmMeta.style.display = 'flex';
+        DOM.studioConfirmMeta.innerHTML = validLines
+          .map(line => `<div class="studio-confirm-meta-line">${escapeHtml(line)}</div>`)
+          .join('');
+      } else {
+        DOM.studioConfirmMeta.style.display = 'none';
+        DOM.studioConfirmMeta.innerHTML = '';
+      }
+    }
+
+    if (DOM.btnStudioConfirmCancel) DOM.btnStudioConfirmCancel.textContent = cancelText;
+    DOM.btnStudioConfirmOk.textContent = confirmText;
+    DOM.btnStudioConfirmOk.className = `btn btn-${confirmVariant}`;
+
+    DOM.studioConfirmModal.classList.add('active');
+    return new Promise((resolve) => {
+      activeConfirmResolver = resolve;
+    });
+  };
+
+  // Helper: detect and bump past/stale schedule times (>= +15 mins) for Facebook Native Schedule
+  const isScheduleTimeStale = (isoStr) => {
+    if (!isoStr) return true;
+    const ms = new Date(isoStr).getTime();
+    return Number.isNaN(ms) || ms < Date.now() + (11 * 60000);
+  };
+
+  const bumpStaleScheduleTimes = (postsList) => {
+    const intervalMins = parseInt(DOM.scheduleInterval.value) || 30;
+    const startMs = Date.now() + (15 * 60000);
+    let bumpedCount = 0;
+
+    postsList.forEach((post) => {
+      if (isScheduleTimeStale(post.scheduledTime)) {
+        const nextDate = new Date(startMs + (bumpedCount * intervalMins * 60000));
+        const isoLocal = new Date(nextDate.getTime() - (nextDate.getTimezoneOffset() * 60000)).toISOString().slice(0, 16);
+        post.scheduledTime = isoLocal;
+        if (post.status === 'draft' || post.status === 'failed') post.status = 'scheduled';
+        post.lastError = null;
+        bumpedCount++;
+      }
+    });
+
+    if (bumpedCount > 0) {
+      const firstDate = new Date(startMs);
+      const firstIso = new Date(firstDate.getTime() - (firstDate.getTimezoneOffset() * 60000)).toISOString().slice(0, 16);
+      if (DOM.scheduleStartTime) DOM.scheduleStartTime.value = firstIso;
+      mutateState(null, { renderPosts: true, renderPreview: true });
+    }
+    return bumpedCount;
   };
 
   // LocalStorage State Persistence
@@ -450,10 +541,20 @@ document.addEventListener('DOMContentLoaded', () => {
     DOM.filterCountScheduled.textContent = scheduledCount;
     DOM.filterCountPublished.textContent = publishedCount;
 
-    // Selected items counter
+    // Selected items counter + live labels on the 4 Bulk Toolbar buttons
     const selectedCount = state.posts.filter(p => p.selected).length;
     DOM.selectedCountText.textContent = selectedCount;
     DOM.selectAllCheckbox.checked = state.posts.length > 0 && selectedCount === state.posts.length;
+
+    const syncBulkBtnLabel = (btn, baseLabel) => {
+      if (!btn || (btn.dataset && btn.dataset.busy === '1')) return;
+      const span = btn.querySelector('span');
+      if (span) span.textContent = selectedCount > 0 ? `${baseLabel} (${selectedCount})` : baseLabel;
+    };
+    syncBulkBtnLabel(DOM.btnDeleteSelected, 'លុប');
+    syncBulkBtnLabel(DOM.btnDraftSelected, 'ផ្ញើ FB Draft');
+    syncBulkBtnLabel(DOM.btnScheduleSelected, 'ផ្ញើ FB Schedule');
+    syncBulkBtnLabel(DOM.btnPublishSelected, 'ផុស Public ភ្លាមៗ');
 
     // Auto save state
     saveStateToLocalStorage();
@@ -1952,12 +2053,20 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   // Reset & Clear Posts ONLY (Preserves connected Facebook Pages & Permanent Tokens!)
-  const clearAllData = () => {
+  const clearAllData = async () => {
     if (state.posts.length === 0) {
       showToast('មិនមាន Post សម្រាប់លុបទេ (Campaign ទទេស្រាប់ហើយ)', 'info');
       return;
     }
-    if (confirm(`តើអ្នកពិតជាចង់លុប Posts ទាំងអស់ (${state.posts.length} Posts) ឬ?\n\n(Facebook Pages និង Permanent Tokens ដែលបានភ្ជាប់នឹងត្រូវរក្សាទុកដដែល)`)) {
+    const ok = await showStudioConfirm({
+      title: '🧹 លុប Posts ទាំងអស់?',
+      message: `តើបងពិតជាចង់លុប Posts ទាំងអស់ (${state.posts.length} Posts) ចេញពី Workspace ឬ?`,
+      metaLines: ['✅ Facebook Pages និង Permanent Tokens ដែលបានភ្ជាប់នឹងត្រូវរក្សាទុកដដែល (មិនបាត់ទេ)'],
+      confirmText: `លុបទាំង ${state.posts.length} Posts`,
+      cancelText: 'បោះបង់',
+      confirmVariant: 'danger'
+    });
+    if (ok) {
       mutateState(s => {
         s.posts = [];
         s.activePreviewPostId = null;
@@ -2021,13 +2130,26 @@ document.addEventListener('DOMContentLoaded', () => {
     // Auto-Schedule Button
     DOM.btnApplyAutoSchedule.addEventListener('click', calculateAutoSchedules);
 
-    // Push All Scheduled Posts directly to Facebook Native Schedule
+    // Push All Scheduled Posts directly to Facebook Native Schedule (with stale-time auto-bump!)
     if (DOM.btnPushAllNativeSchedule) {
       DOM.btnPushAllNativeSchedule.addEventListener('click', async () => {
         const targets = state.posts.filter(p => p.status !== 'published' && p.status !== 'fb_scheduled' && p.scheduledTime);
         if (targets.length === 0) {
           showToast('គ្មាន Post ដែលត្រូវផ្ញើទៅ FB Schedule ទេ! សូមចុច "កំណត់ម៉ោងលើ Posts ទាំងអស់" ជាមុនសិន។', 'warning', 4200);
           return;
+        }
+        const staleCount = targets.filter(p => isScheduleTimeStale(p.scheduledTime)).length;
+        if (staleCount > 0) {
+          const intervalMins = parseInt(DOM.scheduleInterval.value) || 30;
+          const okBump = await showStudioConfirm({
+            title: '⏰ កែម៉ោងហួសពេល & ផ្ញើ FB Schedule?',
+            message: `រកឃើញ ${staleCount} Post មានម៉ោងចាស់/ហួសពេល (Facebook តម្រូវ >= +១០ នាទី)។ តើបងចង់កែម៉ោងទៅ +១៥ នាទីស្វ័យប្រវត្តិ រួចផ្ញើទាំង ${targets.length} Posts ទៅ Facebook Schedule តែម្តងទេ?`,
+            metaLines: [`⏰ កំណត់ចាប់ផ្តើមពី +១៥ នាទី (ចន្លោះ ${intervalMins} នាទី/Post)`],
+            confirmText: `កែម៉ោង & ផ្ញើ (${targets.length})`,
+            confirmVariant: 'primary'
+          });
+          if (!okBump) return;
+          bumpStaleScheduleTimes(targets);
         }
         await withButtonLoading(DOM.btnPushAllNativeSchedule, 'កំពុងផ្ញើ Schedule...', async () => {
           logMessage(`[FB NATIVE SCHEDULE ALL] កំពុងផ្ញើ Posts ចំនួន ${targets.length} ទៅកាន់ Facebook Schedule ផ្ទាល់...`, 'info');
@@ -2090,22 +2212,48 @@ document.addEventListener('DOMContentLoaded', () => {
       }, { renderPosts: true });
     });
 
-    DOM.btnDeleteSelected.addEventListener('click', () => {
-      const selectedCount = state.posts.filter(p => p.selected).length;
-      if (selectedCount === 0) {
-        showToast('សូមធីកជ្រើសរើស Post ដែលត្រូវលុបជាមុនសិន!', 'warning');
+    DOM.btnDeleteSelected.addEventListener('click', async () => {
+      if (state.posts.length === 0) {
+        showToast('មិនមាន Post សម្រាប់លុបទេ!', 'info');
         return;
       }
-      if (confirm(`តើអ្នកពិតជាចង់លុប ${selectedCount} Posts ដែលបានជ្រើសរើសឬ?`)) {
+      const selectedPosts = state.posts.filter(p => p.selected);
+      if (selectedPosts.length > 0) {
+        const ok = await showStudioConfirm({
+          title: '🗑️ បញ្ជាក់ការលុប Posts',
+          message: `តើបងពិតជាចង់លុប Posts ចំនួន ${selectedPosts.length} ដែលបានធីកជ្រើសរើសមែនទេ?`,
+          confirmText: `លុប ${selectedPosts.length} Posts`,
+          confirmVariant: 'danger'
+        });
+        if (!ok) return;
         mutateState(s => {
           s.posts = s.posts.filter(p => !p.selected);
         }, { renderPosts: true, renderPreview: true });
-        logMessage(`បានលុប ${selectedCount} Posts`, 'info');
-        showToast(`បានលុប ${selectedCount} Posts រួចរាល់`, 'info');
+        logMessage(`បានលុប ${selectedPosts.length} Posts`, 'info');
+        showToast(`បានលុប ${selectedPosts.length} Posts រួចរាល់`, 'info');
+        return;
       }
+
+      // Smart Fallback when 0 Posts are checked: offer to delete ALL posts cleanly via Studio Confirm Modal
+      const totalCount = state.posts.length;
+      const okAll = await showStudioConfirm({
+        title: '🗑️ លុប Posts ទាំងអស់?',
+        message: `បងមិនទាន់បានធីកប្រអប់ Post ណាមួយទេ — តើបងចង់លុប Posts ទាំងអស់ (${totalCount} Posts) តែម្តង ឬបោះបង់ដើម្បីធីកជ្រើស Post នីមួយៗ?`,
+        metaLines: ['✅ Facebook Pages និង Permanent Tokens នឹងត្រូវរក្សាទុកដដែល (មិនបាត់ទេ)'],
+        confirmText: `លុបទាំង ${totalCount} Posts`,
+        cancelText: 'បោះបង់',
+        confirmVariant: 'danger'
+      });
+      if (!okAll) return;
+      mutateState(s => {
+        s.posts = [];
+        s.activePreviewPostId = null;
+      }, { renderPosts: true, renderPreview: true });
+      logMessage(`បានលុប Posts ទាំង ${totalCount} រួចរាល់`, 'info');
+      showToast(`បានលុប Posts ទាំង ${totalCount} រួចរាល់`, 'info');
     });
 
-    // Bulk Sequential Publisher (Public, FB Draft, FB Native Schedule) with Smart Fallback when 0 checked!
+    // Bulk Sequential Publisher (Public, FB Draft, FB Native Schedule) with In-App Studio Confirm & Schedule Auto-Bump!
     const runBulkPublish = async (mode, triggerBtn = null) => {
       if (state.posts.length === 0) {
         showToast('មិនទាន់មាន Post ទេ! សូម Upload រូបភាព ឬចុច "Demo" ជាមុនសិន។', 'warning');
@@ -2114,9 +2262,19 @@ document.addEventListener('DOMContentLoaded', () => {
       const modeName = mode === 'fb_draft'
         ? 'Facebook Drafts'
         : (mode === 'fb_scheduled' ? 'Facebook Native Schedule' : 'Public Feed');
+      const modeIcon = mode === 'fb_draft' ? '📝' : (mode === 'fb_scheduled' ? '🗓️' : '🚀');
+      const confirmVariant = mode === 'public' ? 'success' : 'primary';
+
+      const selectedPages = state.destinations.filter(d => d.type === 'page' && d.selected);
+      const pageSummary = state.settings.useSimulation
+        ? '🧪 Simulation Mode (សាកល្បងក្នុង Browser)'
+        : (selectedPages.length > 0
+          ? `${selectedPages.length} Page(s): ${selectedPages.slice(0, 3).map(p => p.name).join(', ')}${selectedPages.length > 3 ? ` +${selectedPages.length - 3} ទៀត` : ''}`
+          : '⚠️ មិនទាន់បានធីកជ្រើស Facebook Page នៅប្រអប់លេខ ១ ទេ!');
 
       let targets = state.posts.filter(p => p.selected);
-      if (targets.length === 0) {
+      const wasZeroSelected = targets.length === 0;
+      if (wasZeroSelected) {
         const eligible = mode === 'public'
           ? state.posts.filter(p => p.status !== 'published')
           : state.posts.filter(p => p.status !== 'published' && p.status !== mode);
@@ -2124,9 +2282,35 @@ document.addEventListener('DOMContentLoaded', () => {
           showToast(`Posts ទាំងអស់ត្រូវបានដំណើរការ (${modeName}) រួចរាល់ហើយ! សូមធីកជ្រើស Post បើចង់ផុសម្តងទៀត។`, 'info', 4200);
           return;
         }
-        const okAll = confirm(`បងមិនទាន់បានធីកប្រអប់ Post ណាមួយទេ — តើបងចង់ផ្ញើ (${modeName}) លើ Posts ទាំងអស់ចំនួន ${eligible.length} តែម្តងទេ?\n\n(ឬចុច Cancel រួចចុចប៊ូតុង Public / Draft / Schedule លើកាត Post នីមួយៗផ្ទាល់!)`);
-        if (!okAll) return;
         targets = eligible;
+      }
+
+      // Check stale schedule times when running Bulk FB Schedule
+      const staleCount = mode === 'fb_scheduled'
+        ? targets.filter(p => isScheduleTimeStale(p.scheduledTime)).length
+        : 0;
+      const intervalMins = parseInt(DOM.scheduleInterval.value) || 30;
+
+      if (wasZeroSelected || staleCount > 0) {
+        const metaLines = [`📢 គោលដៅ៖ ${pageSummary}`];
+        if (staleCount > 0) {
+          metaLines.push(`⏰ រកឃើញ ${staleCount} Post មានម៉ោងចាស់/ហួសពេល ➜ នឹងកែទៅ +១៥ នាទី (ចន្លោះ ${intervalMins} នាទី) ស្វ័យប្រវត្តិមុនផ្ញើ!`);
+        }
+        const okRun = await showStudioConfirm({
+          title: `${modeIcon} បញ្ជាក់ការផ្ញើ ${modeName}`,
+          message: wasZeroSelected
+            ? `បងមិនទាន់បានធីកជ្រើស Post ណាមួយទេ — តើបងចង់ផ្ញើ (${modeName}) លើ Posts ទាំងអស់ចំនួន ${targets.length} តែម្តងទេ?`
+            : `តើបងចង់កែម៉ោងហួសពេលស្វ័យប្រវត្តិ រួចផ្ញើ ${targets.length} Posts ដែលបានជ្រើសទៅ ${modeName} ឥឡូវនេះទេ?`,
+          metaLines,
+          confirmText: `យល់ព្រម ផ្ញើ (${targets.length} Posts)`,
+          cancelText: 'បោះបង់',
+          confirmVariant
+        });
+        if (!okRun) return;
+      }
+
+      if (mode === 'fb_scheduled' && staleCount > 0) {
+        bumpStaleScheduleTimes(targets);
       }
 
       await withButtonLoading(triggerBtn, 'កំពុងដំណើរការ...', async () => {
@@ -2146,6 +2330,7 @@ document.addEventListener('DOMContentLoaded', () => {
           4200
         );
       });
+      updateStats();
     };
 
     if (DOM.btnDraftSelected) {
@@ -2306,7 +2491,26 @@ document.addEventListener('DOMContentLoaded', () => {
       if (DOM.settingsModal) DOM.settingsModal.classList.remove('active');
       if (DOM.groupManagerModal) DOM.groupManagerModal.classList.remove('active');
       if (DOM.aiCaptionModal) DOM.aiCaptionModal.classList.remove('active');
+      if (DOM.studioConfirmModal && DOM.studioConfirmModal.classList.contains('active')) {
+        resolveStudioConfirm(false);
+      }
     };
+
+    // Studio In-App Confirm Modal Listeners
+    if (DOM.btnStudioConfirmOk) {
+      DOM.btnStudioConfirmOk.addEventListener('click', () => resolveStudioConfirm(true));
+    }
+    if (DOM.btnStudioConfirmCancel) {
+      DOM.btnStudioConfirmCancel.addEventListener('click', () => resolveStudioConfirm(false));
+    }
+    if (DOM.btnStudioConfirmClose) {
+      DOM.btnStudioConfirmClose.addEventListener('click', () => resolveStudioConfirm(false));
+    }
+    if (DOM.studioConfirmModal) {
+      DOM.studioConfirmModal.addEventListener('click', (e) => {
+        if (e.target === DOM.studioConfirmModal) resolveStudioConfirm(false);
+      });
+    }
 
     DOM.btnSettings.addEventListener('click', () => DOM.settingsModal.classList.add('active'));
     DOM.btnManageGroups.addEventListener('click', () => DOM.groupManagerModal.classList.add('active'));
@@ -2377,7 +2581,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Press Escape to close any open modal
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        const hasOpenModal = [DOM.settingsModal, DOM.groupManagerModal, DOM.aiCaptionModal]
+        const hasOpenModal = [DOM.settingsModal, DOM.groupManagerModal, DOM.aiCaptionModal, DOM.studioConfirmModal]
           .some(m => m && m.classList.contains('active'));
         if (hasOpenModal) closeAllModals();
       }

@@ -19,7 +19,7 @@
   <!-- Facebook JavaScript SDK Root -->
   <div id="fb-root"></div>
 
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=20261206b" />
 </head>
 
 <body>
@@ -705,14 +705,33 @@
     </div>
   </div>
 
-  <!-- Studio Toast Notification Stack -->
-  <div id="studioToastContainer" class="studio-toast-container" aria-live="polite" aria-atomic="true"></div>
+  <!-- Modal: Studio In-App Confirmation (never blocked by Chrome dialogs) -->
+  <div class="modal-backdrop" id="studioConfirmModal">
+    <div class="modal-card" style="max-width: 450px;">
+      <div class="modal-header">
+        <h3 id="studioConfirmTitle" style="display:flex;align-items:center;gap:8px;">បញ្ជាក់សកម្មភាព</h3>
+        <button class="btn-icon btn-secondary" id="btnStudioConfirmClose" type="button">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="studioConfirmMessage" class="studio-confirm-message"></p>
+        <div id="studioConfirmMeta" class="studio-confirm-meta" style="display:none;"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="btnStudioConfirmCancel" type="button">បោះបង់</button>
+        <button class="btn btn-primary" id="btnStudioConfirmOk" type="button">យល់ព្រម</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Studio Toast Notification Stack (inline fixed guard ensures visibility even if CSS is cached) -->
+  <div id="studioToastContainer" class="studio-toast-container" aria-live="polite" aria-atomic="true"
+    style="position:fixed; bottom:18px; right:18px; z-index:2000; pointer-events:none;"></div>
 
   <!-- Optional Local-Only Config (gitignored, safe for localhost convenience) -->
   <script src="local-config.js" onerror="window.LOCAL_FB_CONFIG = null;"></script>
 
   <!-- Core App Logic JavaScript -->
-  <script src="app.js"></script>
+  <script src="app.js?v=20261206b"></script>
 
   <!-- Facebook SDK (loads async after page is ready) -->
   <script>
