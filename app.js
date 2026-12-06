@@ -2605,14 +2605,25 @@ document.addEventListener('DOMContentLoaded', () => {
       DOM.btnExchangePermanentToken.addEventListener('click', async () => {
         const appId = (DOM.fbAppIdInput ? DOM.fbAppIdInput.value.trim() : '') || state.settings.appId;
         const appSecret = DOM.fbAppSecretInput ? DOM.fbAppSecretInput.value.trim() : '';
-        const inputToken = (DOM.tokenInput ? DOM.tokenInput.value.trim() : '') || (state.settings.userToken || '').trim();
+        const typedToken = DOM.tokenInput ? DOM.tokenInput.value.trim() : '';
+        const savedUserToken = (state.settings.userToken || '').trim();
+        const isTypedAlreadyPageToken = Boolean(
+          typedToken && (
+            typedToken === (state.settings.token || '').trim() ||
+            state.destinations.some(d => d.access_token && d.access_token.trim() === typedToken)
+          )
+        );
+        // Prefer stored User Token automatically when tokenInput currently holds an already-exchanged Page Token
+        const inputToken = (savedUserToken && (!typedToken || isTypedAlreadyPageToken))
+          ? savedUserToken
+          : (typedToken || savedUserToken);
 
         if (!appId) {
           alert('សូមបញ្ចូល Facebook App ID ជាមុនសិន!');
           return;
         }
-        if (!appSecret) {
-          alert('សូមបញ្ចូល Facebook App Secret (យកពី App settings → Basic) ដើម្បីបម្លែងជា Permanent Token!');
+        if (!appSecret || /^[•*]+$/.test(appSecret) || appSecret.length < 16) {
+          alert('App Secret មិនត្រឹមត្រូវ! សូមចុច "Show" លើ Meta App Settings → Basic ដើម្បី Copy តួអក្សរ+លេខ ៣២ ខ្ទង់ពិតៗ (កុំ Copy សញ្ញា ••••••••)។');
           if (DOM.fbAppSecretInput) DOM.fbAppSecretInput.focus();
           return;
         }
