@@ -4324,6 +4324,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // (cross-tab window.postMessage, images only → 1 poster = 1 Post)
   // ==========================================================================
   const POSTER_BRIDGE_ORIGINS = new Set([
+    'https://bulk-poster-sandy.vercel.app',
     'https://bulk-poster.vercel.app',
     'http://localhost:8090',
     'http://127.0.0.1:8090'
@@ -4419,9 +4420,12 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   const handlePosterBridgeMessage = async (event) => {
-    if (!POSTER_BRIDGE_ORIGINS.has(event.origin)) return;
     const d = event.data;
     if (!d || d.bpgBridge !== 1 || typeof d.type !== 'string' || !event.source) return;
+    if (!POSTER_BRIDGE_ORIGINS.has(event.origin)) {
+      console.warn('[PosterBridge] blocked unlisted origin:', event.origin);
+      return;
+    }
     const sessionId = d.sessionId ? String(d.sessionId).slice(0, 64) : '';
 
     switch (d.type) {
