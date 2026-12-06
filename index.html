@@ -19,7 +19,7 @@
   <!-- Facebook JavaScript SDK Root -->
   <div id="fb-root"></div>
 
-  <link rel="stylesheet" href="styles.css?v=20261206b" />
+  <link rel="stylesheet" href="styles.css?v=20261206c" />
 </head>
 
 <body>
@@ -137,6 +137,16 @@
             <button class="btn btn-sm btn-secondary" id="btnSelectAllPages" title="ធីកជ្រើស Pages ទាំងអស់">✓ ទាំងអស់</button>
             <button class="btn btn-sm btn-secondary" id="btnDeselectAllPages" title="ដោះធីក Pages ទាំងអស់">✕ ដោះអស់</button>
             <button class="btn btn-sm btn-secondary" id="btnRefreshPagesList" title="ទាញបញ្ជី Facebook Pages ឡើងវិញ">🔄 ទាញថ្មី</button>
+          </div>
+
+          <div id="cloudUnlockBanner" class="cloud-unlock-banner" style="display:none;">
+            <div class="cloud-unlock-banner-text">
+              <strong>🔐 ដោះសោរ Pages ពី Cloud</strong>
+              <span id="cloudUnlockBannerHint">បញ្ចូល PIN ១ ដង ទាញ Pages ទាំងអស់</span>
+            </div>
+            <button class="btn btn-primary btn-sm" id="btnOpenCloudUnlock" type="button">
+              <i data-lucide="lock-open"></i> <span>ដោះសោរ</span>
+            </button>
           </div>
 
           <div class="destination-group-list" id="targetDestinationsList">
@@ -468,6 +478,9 @@
                 ⚡ Demo
               </button>
             </div>
+            <button class="btn btn-secondary btn-full" id="btnSettingsCloudUnlock" type="button" style="margin-top:8px;">
+              <i data-lucide="shield-check"></i> <span>🔐 ដោះសោរ Pages ដោយលេខកូដសម្ងាត់ (Vercel Cloud PIN)</span>
+            </button>
           </div>
 
           <div id="fbLoginLoggedIn" style="display:none;">
@@ -723,6 +736,36 @@
     </div>
   </div>
 
+  <!-- Modal: Private Cloud PIN Unlock (Vercel Serverless Env) -->
+  <div class="modal-backdrop" id="cloudUnlockModal">
+    <div class="modal-card" style="max-width: 440px;">
+      <div class="modal-header">
+        <h3 style="display:flex;align-items:center;gap:8px;">
+          <i data-lucide="shield-check" style="color: var(--fb-secondary);"></i>
+          <span>ដោះសោរ Facebook Pages (Cloud PIN)</span>
+        </h3>
+        <button class="btn-icon btn-secondary modal-close-btn" type="button">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="cloud-unlock-desc">
+          បញ្ចូល <strong>លេខកូដសម្ងាត់ផ្ទាល់ខ្លួន (PIN)</strong> ដើម្បីភ្ជាប់ Facebook Pages និង Permanent Tokens របស់បងដោយស្វ័យប្រវត្តិ — ប្រើបានទាំងលើកុំព្យូទ័រ និងទូរស័ព្ទ ដោយសុវត្ថិភាព ១០០%។
+        </p>
+        <div class="form-group" style="margin-top: 12px;">
+          <label class="form-label" for="cloudPinInput">🔑 លេខកូដសម្ងាត់ (Studio PIN / Password)</label>
+          <input type="password" class="form-control" id="cloudPinInput" autocomplete="current-password"
+            placeholder="បញ្ចូលលេខកូដសម្ងាត់របស់បង..." />
+        </div>
+        <div id="cloudUnlockStatus" class="cloud-unlock-status" style="display:none;"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary modal-close-btn" type="button">បិទ</button>
+        <button class="btn btn-success" id="btnSubmitCloudUnlock" type="button">
+          <i data-lucide="unlock"></i> <span>ដោះសោរ &amp; ទាញ Pages</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Studio Toast Notification Stack (inline fixed guard ensures visibility even if CSS is cached) -->
   <div id="studioToastContainer" class="studio-toast-container" aria-live="polite" aria-atomic="true"
     style="position:fixed; bottom:18px; right:18px; z-index:2000; pointer-events:none;"></div>
@@ -731,7 +774,7 @@
   <script src="local-config.js" onerror="window.LOCAL_FB_CONFIG = null;"></script>
 
   <!-- Core App Logic JavaScript -->
-  <script src="app.js?v=20261206b"></script>
+  <script src="app.js?v=20261206c"></script>
 
   <!-- Facebook SDK (loads async after page is ready) -->
   <script>

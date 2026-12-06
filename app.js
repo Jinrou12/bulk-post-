@@ -25,7 +25,10 @@ document.addEventListener('DOMContentLoaded', () => {
     targetPostForExtraMedia: null,
     schedulerRunning: false,
     schedulerIntervalId: null,
-    schedulerTickBusy: false
+    schedulerTickBusy: false,
+    cloudUnlockAvailable: false,
+    cloudUnlockConfigured: false,
+    cloudUnlockMissing: []
   };
 
   // Sample Demo Images for Quick Testing
@@ -182,7 +185,17 @@ document.addEventListener('DOMContentLoaded', () => {
     studioConfirmMeta: document.getElementById('studioConfirmMeta'),
     btnStudioConfirmClose: document.getElementById('btnStudioConfirmClose'),
     btnStudioConfirmCancel: document.getElementById('btnStudioConfirmCancel'),
-    btnStudioConfirmOk: document.getElementById('btnStudioConfirmOk')
+    btnStudioConfirmOk: document.getElementById('btnStudioConfirmOk'),
+
+    // Cloud PIN Unlock (Vercel Serverless Env)
+    cloudUnlockBanner: document.getElementById('cloudUnlockBanner'),
+    cloudUnlockBannerHint: document.getElementById('cloudUnlockBannerHint'),
+    btnOpenCloudUnlock: document.getElementById('btnOpenCloudUnlock'),
+    btnSettingsCloudUnlock: document.getElementById('btnSettingsCloudUnlock'),
+    cloudUnlockModal: document.getElementById('cloudUnlockModal'),
+    cloudPinInput: document.getElementById('cloudPinInput'),
+    cloudUnlockStatus: document.getElementById('cloudUnlockStatus'),
+    btnSubmitCloudUnlock: document.getElementById('btnSubmitCloudUnlock')
   };
 
   const FB_GRAPH_BASE = 'https://graph.facebook.com/v20.0';
@@ -592,6 +605,7 @@ document.addEventListener('DOMContentLoaded', () => {
     state.destinations = [...realPageDestinations, ...customNonDemo];
     renderDestinations();
     renderFBPreview();
+    if (typeof updateCloudUnlockBannerVisibility === 'function') updateCloudUnlockBannerVisibility();
   };
 
   // Render Target Pages in Sidebar & Modal
@@ -2468,6 +2482,11 @@ document.addEventListener('DOMContentLoaded', () => {
           || (window.LOCAL_FB_CONFIG && window.LOCAL_FB_CONFIG.token ? window.LOCAL_FB_CONFIG.token.trim() : '')
           || (DOM.tokenInput ? DOM.tokenInput.value.trim() : '');
         if (!refreshToken) {
+          if (state.cloudUnlockConfigured) {
+            openCloudUnlockModal();
+            showToast('🔐 បញ្ចូល PIN ដើម្បីទាញបញ្ជី Facebook Pages ឡើងវិញ!', 'info');
+            return;
+          }
           DOM.settingsModal.classList.add('active');
           logMessage('⚠️ សូមភ្ជាប់ Token ជាមុនសិនដើម្បីទាញបញ្ជី Pages!', 'warning');
           showToast('សូមភ្ជាប់ Facebook Token ជាមុនសិន!', 'warning');
@@ -2491,10 +2510,33 @@ document.addEventListener('DOMContentLoaded', () => {
       if (DOM.settingsModal) DOM.settingsModal.classList.remove('active');
       if (DOM.groupManagerModal) DOM.groupManagerModal.classList.remove('active');
       if (DOM.aiCaptionModal) DOM.aiCaptionModal.classList.remove('active');
+      if (DOM.cloudUnlockModal) DOM.cloudUnlockModal.classList.remove('active');
       if (DOM.studioConfirmModal && DOM.studioConfirmModal.classList.contains('active')) {
         resolveStudioConfirm(false);
       }
     };
+
+    // Cloud PIN Unlock Modal & Button Listeners
+    if (DOM.btnOpenCloudUnlock) {
+      DOM.btnOpenCloudUnlock.addEventListener('click', () => openCloudUnlockModal());
+    }
+    if (DOM.btnSettingsCloudUnlock) {
+      DOM.btnSettingsCloudUnlock.addEventListener('click', () => {
+        if (DOM.settingsModal) DOM.settingsModal.classList.remove('active');
+        openCloudUnlockModal();
+      });
+    }
+    if (DOM.btnSubmitCloudUnlock) {
+      DOM.btnSubmitCloudUnlock.addEventListener('click', () => submitCloudUnlock());
+    }
+    if (DOM.cloudPinInput) {
+      DOM.cloudPinInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          submitCloudUnlock();
+        }
+      });
+    }
 
     // Studio In-App Confirm Modal Listeners
     if (DOM.btnStudioConfirmOk) {
@@ -2570,7 +2612,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // Click outside modal card (on backdrop) to close
-    [DOM.settingsModal, DOM.groupManagerModal, DOM.aiCaptionModal].forEach(backdrop => {
+    [DOM.settingsModal, DOM.groupManagerModal, DOM.aiCaptionModal, DOM.cloudUnlockModal].forEach(backdrop => {
       if (backdrop) {
         backdrop.addEventListener('click', (e) => {
           if (e.target === backdrop) closeAllModals();
@@ -2581,7 +2623,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Press Escape to close any open modal
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        const hasOpenModal = [DOM.settingsModal, DOM.groupManagerModal, DOM.aiCaptionModal, DOM.studioConfirmModal]
+        const hasOpenModal = [DOM.settingsModal, DOM.groupManagerModal, DOM.aiCaptionModal, DOM.cloudUnlockModal, DOM.studioConfirmModal]
           .some(m => m && m.classList.contains('active'));
         if (hasOpenModal) closeAllModals();
       }
@@ -3311,12 +3353,184 @@ document.addEventListener('DOMContentLoaded', () => {
       state.settings.userToken = '';
       state.settings.pageId = '';
       state.settings.useSimulation = false;
+      state.destinations.forEach(d => {
+        if (d.access_token) d.access_token = '';
+      });
       if (DOM.useSimulationMode) DOM.useSimulationMode.checked = false;
       DOM.tokenInput.value  = '';
       DOM.pageIdInput.value = '';
       updateFBLoginUI(null, null);
+      renderDestinations();
+      updateCloudUnlockBannerVisibility();
       logMessage('Logged out from Facebook.', 'info');
       showToast('បាន Logout ចេញពីគណនី Facebook រួចរាល់', 'info');
+    });
+  };
+
+  // ================================================================
+  // PRIVATE CLOUD PIN UNLOCK MODULE (Vercel Serverless /api/unlock)
+  // ================================================================
+  const hasRealConnectedPages = () => state.destinations.some(
+    d => d.type === 'page' && /^\d+$/.test(String(d.id)) && d.access_token && !String(d.access_token).startsWith('EAAG_DEMO_')
+  );
+
+  const setCloudUnlockStatus = (msg, variant = '') => {
+    if (!DOM.cloudUnlockStatus) return;
+    if (!msg) {
+      DOM.cloudUnlockStatus.style.display = 'none';
+      DOM.cloudUnlockStatus.textContent = '';
+      DOM.cloudUnlockStatus.className = 'cloud-unlock-status';
+      return;
+    }
+    DOM.cloudUnlockStatus.style.display = 'block';
+    DOM.cloudUnlockStatus.className = `cloud-unlock-status${variant ? ` is-${variant}` : ''}`;
+    DOM.cloudUnlockStatus.textContent = msg;
+  };
+
+  const updateCloudUnlockBannerVisibility = () => {
+    if (!DOM.cloudUnlockBanner) return;
+    if (hasRealConnectedPages()) {
+      DOM.cloudUnlockBanner.style.display = 'none';
+      return;
+    }
+    if (state.cloudUnlockAvailable) {
+      DOM.cloudUnlockBanner.style.display = 'flex';
+      if (DOM.cloudUnlockBannerHint) {
+        DOM.cloudUnlockBannerHint.textContent = state.cloudUnlockConfigured
+          ? 'វាយ PIN ១ ដង ទាញ Pages ទាំងអស់ស្វ័យប្រវត្តិ'
+          : 'រង់ចាំបន្ថែម STUDIO_UNLOCK_PIN & FB_LONG_LIVED_TOKEN លើ Vercel';
+      }
+    } else {
+      DOM.cloudUnlockBanner.style.display = 'none';
+    }
+  };
+
+  const openCloudUnlockModal = () => {
+    if (!DOM.cloudUnlockModal) return;
+    if (!state.cloudUnlockConfigured && state.cloudUnlockAvailable && state.cloudUnlockMissing.length > 0) {
+      setCloudUnlockStatus(
+        `⚠️ មិនទាន់បានកំណត់ Environment Variables លើ Vercel៖ ${state.cloudUnlockMissing.join(', ')}\nសូមចូល Vercel Project → Settings → Environment Variables រួចបន្ថែមទាំង ២ នេះ និង Redeploy។`,
+        'warn'
+      );
+    } else {
+      setCloudUnlockStatus('');
+    }
+    DOM.cloudUnlockModal.classList.add('active');
+    if (DOM.cloudPinInput) {
+      DOM.cloudPinInput.value = '';
+      DOM.cloudPinInput.focus();
+    }
+    refreshIcons();
+  };
+
+  const checkCloudUnlockAvailability = async () => {
+    try {
+      const res = await fetch('/api/unlock', { method: 'GET', cache: 'no-store' });
+      if (!res || !res.ok) return;
+      const data = await res.json().catch(() => null);
+      if (!data || !data.ok) return;
+
+      state.cloudUnlockAvailable = true;
+      state.cloudUnlockConfigured = !!data.configured;
+      state.cloudUnlockMissing = Array.isArray(data.missing) ? data.missing : [];
+      if (data.appId && !state.settings.appId) {
+        state.settings.appId = data.appId;
+      }
+
+      updateCloudUnlockBannerVisibility();
+
+      // Auto-prompt PIN modal on cloud host when configured and no real Pages are connected yet!
+      if (state.cloudUnlockConfigured && !hasRealConnectedPages()) {
+        openCloudUnlockModal();
+        showToast('🔐 បញ្ចូលលេខកូដសម្ងាត់ (PIN) ដើម្បីទាញ Facebook Pages ទាំងអស់!', 'info', 4000);
+      }
+    } catch {
+      // Static local server without /api/unlock — ignore cleanly
+    }
+  };
+
+  const submitCloudUnlock = async () => {
+    const pin = DOM.cloudPinInput ? DOM.cloudPinInput.value.trim() : '';
+    if (!pin) {
+      setCloudUnlockStatus('⚠️ សូមបញ្ចូលលេខកូដសម្ងាត់ (PIN) ជាមុនសិន!', 'warn');
+      if (DOM.cloudPinInput) DOM.cloudPinInput.focus();
+      return;
+    }
+
+    await withButtonLoading(DOM.btnSubmitCloudUnlock, 'កំពុងផ្ទៀងផ្ទាត់ PIN...', async () => {
+      setCloudUnlockStatus('');
+      try {
+        const res = await fetch('/api/unlock', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          cache: 'no-store',
+          body: JSON.stringify({ pin })
+        });
+        const data = await res.json().catch(() => null);
+
+        // Immediately clear PIN from DOM input
+        if (DOM.cloudPinInput) DOM.cloudPinInput.value = '';
+
+        if (!res.ok || !data || !data.ok) {
+          const errMsg = (data && data.error)
+            ? data.error
+            : (res.status === 404
+              ? 'មុខងារ Cloud PIN ដំណើរការតែលើ Vercel (https://bulk-post.vercel.app) ប៉ុណ្ណោះ — លើ Local ប្រើ local-config.js ដោយស្វ័យប្រវត្តិ!'
+              : 'មិនអាចដោះសោរបានទេ — សូមសាកល្បងម្តងទៀត!');
+          setCloudUnlockStatus(`❌ ${errMsg}`, 'err');
+          showToast(errMsg, 'error', 4200);
+          if (DOM.cloudPinInput) DOM.cloudPinInput.focus();
+          return;
+        }
+
+        const pages = Array.isArray(data.pages) ? data.pages : [];
+        if (pages.length === 0) {
+          setCloudUnlockStatus('❌ រកមិនឃើញ Facebook Page ទេ។', 'err');
+          return;
+        }
+
+        const chosen = pages.find(p => p.id === state.settings.pageId) || pages[0];
+        const diag = {
+          status: 'ok',
+          tokenType: 'page',
+          tokenTypeLabel: '♾️ Permanent Page Tokens (Vercel Cloud PIN)',
+          headline: `🔓 ដោះសោរជោគជ័យ! ភ្ជាប់ Facebook Pages ទាំង ${pages.length} រួចរាល់!`,
+          pageId: chosen.id,
+          pageName: chosen.name,
+          appId: data.appId || state.settings.appId || '1133687009486708',
+          appName: 'AutoPoster Pro',
+          notes: [
+            `✅ បានទាញ Permanent Page Access Tokens ទាំង ${pages.length} ពី Vercel Cloud ដោយសុវត្ថិភាព!`,
+            '🔒 Long-Lived User Token រក្សាទុកតែលើ Vercel Server មិនបែកធ្លាយជាសាធារណៈឡើយ។'
+          ]
+        };
+
+        if (data.appId) {
+          state.settings.appId = data.appId;
+          window.FB_APP_ID = data.appId;
+          if (DOM.fbAppIdInput) DOM.fbAppIdInput.value = data.appId;
+        }
+        state.settings.token = chosen.access_token;
+        state.settings.pageId = chosen.id;
+        state.settings.useSimulation = false;
+        state.settings.tokenDiagnostics = diag;
+        if (DOM.useSimulationMode) DOM.useSimulationMode.checked = false;
+
+        updateFBLoginUI(data.user, pages, { selectedPageId: chosen.id });
+        syncRealPagesToDestinations(pages);
+        renderDiagnosticsBox(diag);
+        saveStateToLocalStorage();
+        updateCloudUnlockBannerVisibility();
+
+        if (DOM.cloudUnlockModal) DOM.cloudUnlockModal.classList.remove('active');
+        logMessage(`🔓 [CLOUD PIN UNLOCK] ភ្ជាប់ Facebook Pages ទាំង ${pages.length} ជោគជ័យ!`, 'success');
+        showToast(`🔓 ដោះសោរជោគជ័យ! បានទាញ Facebook Pages ទាំង ${pages.length} ពី Cloud!`, 'success', 4500);
+      } catch (err) {
+        if (DOM.cloudPinInput) DOM.cloudPinInput.value = '';
+        const msg = err && err.message ? err.message : 'Network error';
+        setCloudUnlockStatus(`❌ មិនអាចភ្ជាប់ទៅ Cloud API បានទេ (${msg})`, 'err');
+        showToast('មិនអាចភ្ជាប់ទៅ Cloud Unlock API បានទេ!', 'error');
+      }
     });
   };
 
@@ -3343,13 +3557,13 @@ document.addEventListener('DOMContentLoaded', () => {
         window.FB_APP_ID = window.LOCAL_FB_CONFIG.appId;
         if (DOM.fbAppIdInput) DOM.fbAppIdInput.value = window.LOCAL_FB_CONFIG.appId;
       }
-      const hasRealReadyPages = state.destinations.some(
-        d => d.type === 'page' && /^\d+$/.test(String(d.id)) && d.access_token && !String(d.access_token).startsWith('EAAG_DEMO_')
-      );
-      if (!hasRealReadyPages || state.settings.userToken !== window.LOCAL_FB_CONFIG.token) {
+      if (!hasRealConnectedPages() || state.settings.userToken !== window.LOCAL_FB_CONFIG.token) {
         logMessage('🔌 កំពុងភ្ជាប់ Local Facebook Token និងទាញយក Pages ទាំងអស់ដោយស្វ័យប្រវត្តិ...', 'info');
         inspectAndConnectToken(window.LOCAL_FB_CONFIG.token, state.settings.pageId);
       }
+    } else if (!hasRealConnectedPages()) {
+      // On Vercel public site (no local-config.js): detect Private Cloud PIN Unlock API!
+      checkCloudUnlockAvailability();
     }
   };
 

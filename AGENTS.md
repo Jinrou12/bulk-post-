@@ -75,4 +75,4 @@
 * **គោលការណ៍ Rolling Snapshot**: ផ្នែកនេះត្រូវតែប្រើប្រព័ន្ធ **In-Place Overwrite** រក្សាត្រឹមតែ ៣-៤ បន្ទាត់សង្ខេបចុងក្រោយ (ហាម append logs នាំឱ្យឯកសាររីកធំ)។
 * **កាលបរិច្ឆេទ**: 2026-12-06
 * **គម្រោង**: FB AutoPoster Pro (`bulk-post`)
-* **ការងារកំពុងបន្ត**: បានជួសជុលប៊ូតុង Bulk Toolbar ទាំង ៤ (`លុប`/`Draft`/`Schedule`/`Public`) ដោយបន្ថែម Studio Confirm Modal (ជំនួស browser confirm) + Dynamic Count Labels `(N)` + Stale Schedule Auto-Bump + Cache-Buster `?v=20261206b` & Inline Toast Guard (58/58 Buttons Wired, 11/11 E2E Tests Passed) និង Deploy ឡើង GitHub/Vercel រួចរាល់!
+* **ការងារកំពុងបន្ត**: បានដំឡើងប្រព័ន្ធ Private Cloud PIN Unlock (`/api/unlock.js` Serverless Node.js + Studio Unlock Modal/Banner + Custom Metrics + Cache-Buster `?v=20261206c`; 5/5 API Tests, 63/63 Buttons Wired, 12/12 E2E Tests Passed) និង Push ឡើង GitHub/Vercel រួចរាល់ — រង់ចាំបងបន្ថែម `STUDIO_UNLOCK_PIN` & `FB_LONG_LIVED_TOKEN` ក្នុង Vercel Environment Variables!

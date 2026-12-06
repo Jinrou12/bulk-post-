@@ -1,0 +1,11 @@
+{
+  "name": "fb-autoposter-pro",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {
+    "@vercel/functions": "^3.12.1"
+  }
+}
