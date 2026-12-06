@@ -19,7 +19,7 @@
   <!-- Facebook JavaScript SDK Root -->
   <div id="fb-root"></div>
 
-  <link rel="stylesheet" href="styles.css?v=20261206d" />
+  <link rel="stylesheet" href="styles.css?v=20261206h" />
 </head>
 
 <body>
@@ -219,12 +219,15 @@
         </div>
 
         <!-- 4. Global Caption & AI Assistant -->
-        <div class="card-box">
+        <div class="card-box" id="thankYouCaptionBox">
           <div class="card-title">
             <div class="card-title-left">
               <span class="step-pill">4</span>
               <span>Caption &amp; AI Assistant</span>
             </div>
+            <button type="button" class="ty-reset-btn" id="btnLoadThankYouTemplate" title="ផ្ទុកទម្រង់ សូមថ្លែងអំណរគុណ ស្ដង់ដារ">
+              🙏 ទម្រង់ដើម
+            </button>
           </div>
 
           <button class="btn btn-ai-gradient btn-full" id="btnOpenAiCaptionModal" style="margin-bottom: 10px;">
@@ -232,9 +235,63 @@
             <span>✨ បង្កើត Caption ជាមួយ AI</span>
           </button>
 
+          <div class="ty-auto-row">
+            <label class="custom-checkbox compact-checkbox">
+              <input type="checkbox" id="autoApplyTemplateCheckbox" checked />
+              <span>ដាក់ទម្រង់ស្វ័យប្រវត្តិពេលទទួល Poster</span>
+            </label>
+          </div>
+
           <div class="form-group">
-            <textarea class="form-control" id="globalCaptionInput" rows="3"
-              placeholder="បញ្ចូល Caption គំរូ... អាចប្រើ {index}"></textarea>
+            <textarea class="form-control ty-template-textarea" id="globalCaptionInput" rows="7"
+              placeholder="បញ្ចូលទម្រង់ Caption... អាចប្រើ {donors} {date_full} {index}"></textarea>
+          </div>
+
+          <div class="ty-tag-row" title="ចុចដើម្បីបញ្ចូលអថេរស្វ័យប្រវត្តិ">
+            <button type="button" class="ty-tag-pill" data-placeholder="{donors}">+ {donors} ឈ្មោះ/លុយ</button>
+            <button type="button" class="ty-tag-pill" data-placeholder="{date_full}">+ {date_full} ថ្ងៃ Auto</button>
+            <button type="button" class="ty-tag-pill" data-placeholder="{date_lunar}">+ ចន្ទគតិ</button>
+            <button type="button" class="ty-tag-pill" data-placeholder="{date_solar}">+ សុរិយគតិ</button>
+          </div>
+
+          <!-- Auto Khmer Lunar/Solar Date & Donor Options -->
+          <div class="ty-options-panel">
+            <div class="ty-option-row">
+              <label for="captionDateModeSelect">កាលបរិច្ឆេទ Auto</label>
+              <select class="form-control ty-mini-select" id="captionDateModeSelect">
+                <option value="schedule" selected>តាមថ្ងៃ Schedule នៃ Post (Auto តាមថ្ងៃផុស)</option>
+                <option value="today">ថ្ងៃនេះ (Auto ប្រចាំថ្ងៃ)</option>
+                <option value="custom">ជ្រើសថ្ងៃផ្ទាល់ខ្លួន</option>
+              </select>
+            </div>
+
+            <div class="ty-option-row ty-hidden" id="captionCustomDateRow">
+              <label for="captionCustomDateInput">ជ្រើសថ្ងៃ</label>
+              <input type="date" class="form-control ty-mini-select" id="captionCustomDateInput" />
+            </div>
+
+            <div class="ty-date-preview" id="khmerDateAutoPreview" title="កាលបរិច្ឆេទ ចន្ទគតិ និង សុរិយគតិ ស្វ័យប្រវត្តិ"></div>
+
+            <div class="ty-option-row">
+              <label for="captionDonorScopeSelect">ឈ្មោះសប្បុរសជន</label>
+              <select class="form-control ty-mini-select" id="captionDonorScopeSelect">
+                <option value="per_post">១ រូប = ឈ្មោះក្នុងរូបនោះ</option>
+                <option value="batch_all">រួមឈ្មោះទាំងអស់ក្នុង Post តែមួយ</option>
+              </select>
+            </div>
+
+            <div class="ty-col-map ty-hidden" id="captionColMapBox">
+              <div class="ty-col-grid">
+                <div>
+                  <label for="captionNameColSelect">Column ឈ្មោះ</label>
+                  <select class="form-control ty-mini-select" id="captionNameColSelect"></select>
+                </div>
+                <div>
+                  <label for="captionAmountColSelect">Column លុយ (បើមាន)</label>
+                  <select class="form-control ty-mini-select" id="captionAmountColSelect"></select>
+                </div>
+              </div>
+            </div>
           </div>
 
           <div class="hashtag-row">
@@ -287,6 +344,10 @@
             </label>
 
             <div class="toolbar-bulk-actions">
+              <button class="btn btn-secondary btn-sm fb-bulk-extra-media-btn" id="btnAddExtraMediaBulk"
+                title="ជ្រើសរូបទី ២, ៣... ពីកុំព្យូទ័រ រួចបញ្ចូលលើ Posts ទាំងអស់ (ឬ Posts ដែលបានធីកជ្រើស) ម្តងតែម្តង">
+                <i data-lucide="images"></i> <span>+ រូបទី២,៣</span>
+              </button>
               <button class="btn btn-danger btn-sm" id="btnDeleteSelected">
                 <i data-lucide="trash-2"></i> <span>លុប</span>
               </button>
@@ -418,8 +479,9 @@
     </main>
   </div>
 
-  <!-- Hidden File Input for Adding Extra Media to a specific Post -->
+  <!-- Hidden File Inputs for Adding Extra Media (single Post / bulk across Posts) -->
   <input type="file" id="extraFileInput" multiple accept="image/*" style="display: none;" />
+  <input type="file" id="bulkExtraFileInput" multiple accept="image/*" style="display: none;" />
 
   <!-- Modal: FB Login & Credentials Setup -->
   <div class="modal-backdrop" id="settingsModal">
@@ -749,8 +811,11 @@
   <!-- Optional Local-Only Config (gitignored, safe for localhost convenience) -->
   <script src="local-config.js" onerror="window.LOCAL_FB_CONFIG = null;"></script>
 
+  <!-- Khmer Lunar & Solar Calendar Engine -->
+  <script src="khmer-lunar.js?v=20261206f"></script>
+
   <!-- Core App Logic JavaScript -->
-  <script src="app.js?v=20261206d"></script>
+  <script src="app.js?v=20261206h"></script>
 
   <!-- Facebook SDK (loads async after page is ready) -->
   <script>

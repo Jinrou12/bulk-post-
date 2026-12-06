@@ -75,4 +75,4 @@
 * **គោលការណ៍ Rolling Snapshot**: ផ្នែកនេះត្រូវតែប្រើប្រព័ន្ធ **In-Place Overwrite** រក្សាត្រឹមតែ ៣-៤ បន្ទាត់សង្ខេបចុងក្រោយ (ហាម append logs នាំឱ្យឯកសាររីកធំ)។
 * **កាលបរិច្ឆេទ**: 2026-12-06
 * **គម្រោង**: FB AutoPoster Pro (`bulk-post`)
-* **ការងារកំពុងបន្ត**: បានលុបទិន្នន័យ Demo, ប៊ូតុង Demo, រូបភាពគំរូ Unsplash, Pages ក្លែងក្លាយ និង Simulation Mode ចេញទាំងអស់ឱ្យក្លាយជា Production Real Facebook API ១០០% + Private Cloud PIN Unlock Live លើ Vercel (`configured: true`, 61/61 Buttons Wired, 5/5 API + 12/12 E2E Tests Passed, `?v=20261206d`)!
+* **ការងារកំពុងបន្ត**: ថ្មី (`?v=20261206h`): បន្ថែម Dual Date Chips លើក្បាល Post card (`(06/12/2026)` + `១២រោច ខែកត្តិក • ថ្ងៃទី៦ ខែធ្នូ`), ដាក់លំនាំដើម `captionDateMode = 'schedule'` + Auto-recalculate ភ្លាមៗពេលជ្រើស `រៀងរាល់ ១ ថ្ងៃ (1 Day)` ឬប្តូរម៉ោង/កាលបរិច្ឆេទ (អាប់ដេតទាំង Badge និង Caption ព្រមគ្នា, ផ្ទៀងផ្ទាត់ E2E 10/10 រួចរាល់) រួមជាមួយ 1-Click រូបទី២,៣, ទម្រង់ «សូមថ្លែងអំណរគុណ» + `khmer-lunar.js` និង Poster Bridge ឈ្មោះ/លុយ។

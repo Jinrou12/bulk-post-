@@ -3,6 +3,17 @@
    ========================================================================== */
 
 document.addEventListener('DOMContentLoaded', () => {
+  // Default Khmer Buddhist Temple Thank-You Caption Template (editable & persisted)
+  const DEFAULT_THANK_YOU_TEMPLATE = [
+    'សូមថ្លែងអំណរគុណ',
+    '============',
+    '{donors}',
+    ' ដែលបានចូលរួមបច្ច័យកសាងពិដាន សាលាធម្មសភា។',
+    'សូមប្រគេនពរព្រះអង្គគ្រូ ភិក្ខុសង្ឃ អាចារ្យ គណៈកម្មការ និងពុទ្ធបរិស័ទទាំងអស់ចំណុះជើងវត្តកោះរកាទាំងអស់ឱ្យជួបតែពុទ្ធពរទាំងឡាយ ៤ប្រការ អាយុ វណ្ណៈ សុខៈ ពលៈ កុំបីឃ្លៀងឃ្លាត ៕',
+    '     វត្តខេមវ័ន (បឹងស្នាយ)',
+    '{date_full}'
+  ].join('\n');
+
   // Global Application State
   const state = {
     posts: [],
@@ -12,7 +23,16 @@ document.addEventListener('DOMContentLoaded', () => {
       token: '',
       userToken: '',
       pageId: '',
-      tokenDiagnostics: null
+      tokenDiagnostics: null,
+      captionTemplate: DEFAULT_THANK_YOU_TEMPLATE,
+      captionAutoApply: true,
+      captionDateMode: 'schedule',    // 'schedule' | 'today' | 'custom'
+      captionDateModeVersion: 2,
+      captionCustomDate: '',          // 'YYYY-MM-DD'
+      captionDonorScope: 'per_post',  // 'per_post' | 'batch_all'
+      captionNameCol: '',             // '' = auto
+      captionAmountCol: '',           // '' = auto | '__none__' = hide money
+      scheduleInterval: '30'
     },
     savedPages: [],
     activeFilter: 'all',
@@ -65,6 +85,16 @@ document.addEventListener('DOMContentLoaded', () => {
     globalCaptionInput: document.getElementById('globalCaptionInput'),
     btnApplyGlobalCaption: document.getElementById('btnApplyGlobalCaption'),
     btnOpenAiCaptionModal: document.getElementById('btnOpenAiCaptionModal'),
+    btnLoadThankYouTemplate: document.getElementById('btnLoadThankYouTemplate'),
+    autoApplyTemplateCheckbox: document.getElementById('autoApplyTemplateCheckbox'),
+    captionDateModeSelect: document.getElementById('captionDateModeSelect'),
+    captionCustomDateRow: document.getElementById('captionCustomDateRow'),
+    captionCustomDateInput: document.getElementById('captionCustomDateInput'),
+    khmerDateAutoPreview: document.getElementById('khmerDateAutoPreview'),
+    captionDonorScopeSelect: document.getElementById('captionDonorScopeSelect'),
+    captionColMapBox: document.getElementById('captionColMapBox'),
+    captionNameColSelect: document.getElementById('captionNameColSelect'),
+    captionAmountColSelect: document.getElementById('captionAmountColSelect'),
 
     // Workspace Center & Toolbar
     selectAllCheckbox: document.getElementById('selectAllCheckbox'),
@@ -72,6 +102,7 @@ document.addEventListener('DOMContentLoaded', () => {
     postSearchInput: document.getElementById('postSearchInput'),
     postSortSelect: document.getElementById('postSortSelect'),
     btnDeleteSelected: document.getElementById('btnDeleteSelected'),
+    btnAddExtraMediaBulk: document.getElementById('btnAddExtraMediaBulk'),
     btnDraftSelected: document.getElementById('btnDraftSelected'),
     btnScheduleSelected: document.getElementById('btnScheduleSelected'),
     btnPublishSelected: document.getElementById('btnPublishSelected'),
@@ -104,8 +135,9 @@ document.addEventListener('DOMContentLoaded', () => {
     logConsole: document.getElementById('logConsole'),
     btnClearLogs: document.getElementById('btnClearLogs'),
 
-    // Extra File Input
+    // Extra File Inputs
     extraFileInput: document.getElementById('extraFileInput'),
+    bulkExtraFileInput: document.getElementById('bulkExtraFileInput'),
 
     // Modals
     settingsModal: document.getElementById('settingsModal'),
@@ -334,6 +366,7 @@ document.addEventListener('DOMContentLoaded', () => {
         post.scheduledTime = isoLocal;
         if (post.status === 'draft' || post.status === 'failed') post.status = 'scheduled';
         post.lastError = null;
+        syncPostAutoDateOnScheduleChange(post);
         bumpedCount++;
       }
     });
@@ -347,20 +380,92 @@ document.addEventListener('DOMContentLoaded', () => {
     return bumpedCount;
   };
 
-  // LocalStorage State Persistence
-  const saveStateToLocalStorage = () => {
-    try {
-      const dataToSave = {
-        posts: state.posts,
-        destinations: state.destinations,
-        settings: state.settings,
-        savedPages: state.savedPages
+  // IndexedDB Backup Mirror — localStorage only holds ~5MB, so many/large Poster images
+  // are mirrored into IndexedDB and restored on reload when the IDB snapshot is newer.
+  const PERSIST_LS_KEY = 'FB_AUTOPOSTER_PERSIST_STATE';
+  const PERSIST_IDB_NAME = 'FB_AUTOPOSTER_DB';
+  const PERSIST_IDB_STORE = 'kv';
+  const PERSIST_IDB_KEY = 'persistState';
+  let persistIdbPromise = null;
+  let persistIdbTimer = null;
+  let persistIdbPending = null;
+  let persistIdbRestoreDone = false;
+  let persistLoadedSavedAt = 0;
+  let lsQuotaWarned = false;
+
+  const openPersistIdb = () => {
+    if (persistIdbPromise) return persistIdbPromise;
+    persistIdbPromise = new Promise((resolve, reject) => {
+      if (!window.indexedDB) { reject(new Error('IndexedDB not supported')); return; }
+      const req = window.indexedDB.open(PERSIST_IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(PERSIST_IDB_STORE)) db.createObjectStore(PERSIST_IDB_STORE);
       };
-      localStorage.setItem('FB_AUTOPOSTER_PERSIST_STATE', JSON.stringify(dataToSave));
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    }).catch(err => {
+      persistIdbPromise = null;
+      throw err;
+    });
+    return persistIdbPromise;
+  };
+
+  const writePersistIdb = async (data) => {
+    const db = await openPersistIdb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(PERSIST_IDB_STORE, 'readwrite');
+      tx.objectStore(PERSIST_IDB_STORE).put(data, PERSIST_IDB_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  };
+
+  const readPersistIdb = async () => {
+    const db = await openPersistIdb();
+    return new Promise((resolve, reject) => {
+      const req = db.transaction(PERSIST_IDB_STORE, 'readonly').objectStore(PERSIST_IDB_STORE).get(PERSIST_IDB_KEY);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+  };
+
+  const flushPersistIdbBackup = () => {
+    // Never overwrite the IDB backup before we have checked whether it holds newer data
+    if (!persistIdbRestoreDone) return;
+    const snapshot = persistIdbPending;
+    persistIdbPending = null;
+    if (!snapshot) return;
+    writePersistIdb(snapshot).catch(err => console.warn('IndexedDB backup failed:', err));
+  };
+
+  const schedulePersistIdbBackup = (data) => {
+    persistIdbPending = data;
+    clearTimeout(persistIdbTimer);
+    persistIdbTimer = setTimeout(flushPersistIdbBackup, 300);
+  };
+
+  // LocalStorage State Persistence (+ IndexedDB mirror)
+  const saveStateToLocalStorage = () => {
+    const dataToSave = {
+      posts: state.posts,
+      destinations: state.destinations,
+      settings: state.settings,
+      savedPages: state.savedPages,
+      savedAt: Date.now()
+    };
+    schedulePersistIdbBackup(dataToSave);
+    try {
+      localStorage.setItem(PERSIST_LS_KEY, JSON.stringify(dataToSave));
+      lsQuotaWarned = false;
     } catch (err) {
       console.warn('LocalStorage save failed:', err);
-      if (err && err.name === 'QuotaExceededError') {
-        logMessage('⚠️ LocalStorage ពេញដោយសាររូបភាពធំពេក — ទិន្នន័យនៅប្រើបានក្នុង Session នេះ តែអាចមិនរក្សាទុកពេល Refresh', 'warning');
+      if (err && err.name === 'QuotaExceededError' && !lsQuotaWarned) {
+        lsQuotaWarned = true;
+        logMessage(window.indexedDB
+          ? 'ℹ️ រូបភាពច្រើនលើសទំហំ LocalStorage — ប្រព័ន្ធបានរក្សាទុកក្នុង IndexedDB ជំនួសដោយស្វ័យប្រវត្តិ (មិនបាត់ពេល Refresh)'
+          : '⚠️ LocalStorage ពេញដោយសាររូបភាពធំពេក — ទិន្នន័យនៅប្រើបានក្នុង Session នេះ តែអាចមិនរក្សាទុកពេល Refresh', window.indexedDB ? 'info' : 'warning');
       }
     }
   };
@@ -443,9 +548,45 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const loadStateFromLocalStorage = () => {
     try {
-      const saved = localStorage.getItem('FB_AUTOPOSTER_PERSIST_STATE');
+      const saved = localStorage.getItem(PERSIST_LS_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
+        applyPersistedState(parsed);
+        persistLoadedSavedAt = Number(parsed.savedAt) || 0;
+        return true;
+      }
+    } catch (err) {
+      console.warn('LocalStorage load failed:', err);
+    }
+    return false;
+  };
+
+  // Restore from IndexedDB when its snapshot is newer than localStorage (e.g. LS quota was exceeded)
+  const restoreFromIdbBackupIfNewer = async () => {
+    try {
+      const snap = await readPersistIdb();
+      if (snap && Number(snap.savedAt) > persistLoadedSavedAt) {
+        applyPersistedState(snap);
+        persistLoadedSavedAt = Number(snap.savedAt) || 0;
+        persistIdbRestoreDone = true;
+        renderDestinations();
+        renderPosts();
+        renderFBPreview();
+        syncCaptionTemplateUI();
+        refreshIcons();
+        logMessage(`💾 បានស្តារ ${state.posts.length} Posts ពី IndexedDB Backup ដោយជោគជ័យ!`, 'success');
+      }
+    } catch (err) {
+      console.warn('IndexedDB restore skipped:', err);
+    } finally {
+      persistIdbRestoreDone = true;
+      if (persistIdbPending) schedulePersistIdbBackup(persistIdbPending);
+    }
+  };
+
+  // Apply a persisted snapshot (from localStorage or IndexedDB) onto state + UI inputs
+  const applyPersistedState = (parsed) => {
+      if (parsed) {
         if (parsed.posts && Array.isArray(parsed.posts)) state.posts = parsed.posts;
         if (parsed.destinations && Array.isArray(parsed.destinations)) {
           // Auto-purge any legacy fake demo targets from previous sessions
@@ -468,10 +609,21 @@ document.addEventListener('DOMContentLoaded', () => {
           state.settings.appId = defaultAppId;
         }
 
+        // Migrate legacy v1 default ('today') to 'schedule' once so 1-day schedules auto-advance Khmer dates
+        if (!parsed.settings || !parsed.settings.captionDateModeVersion || parsed.settings.captionDateModeVersion < 2) {
+          if (state.settings.captionDateMode === 'today') {
+            state.settings.captionDateMode = 'schedule';
+          }
+          state.settings.captionDateModeVersion = 2;
+        }
+
         // Sync DOM inputs from loaded settings
         if (DOM.fbAppIdInput) DOM.fbAppIdInput.value = state.settings.appId || defaultAppId;
         if (DOM.tokenInput) DOM.tokenInput.value = state.settings.token || '';
         if (DOM.pageIdInput) DOM.pageIdInput.value = state.settings.pageId || '';
+        if (DOM.scheduleInterval && state.settings.scheduleInterval) {
+          DOM.scheduleInterval.value = String(state.settings.scheduleInterval);
+        }
 
         // Restore active user login state if token or userData exists
         if (state.settings.userData || state.settings.token) {
@@ -488,12 +640,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         renderSavedPages();
-        return true;
+        syncCaptionTemplateUI();
       }
-    } catch (err) {
-      console.warn('LocalStorage load failed:', err);
-    }
-    return false;
   };
 
   // Update Header & Counter Stats
@@ -528,6 +676,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const span = btn.querySelector('span');
       if (span) span.textContent = selectedCount > 0 ? `${baseLabel} (${selectedCount})` : baseLabel;
     };
+    syncBulkBtnLabel(DOM.btnAddExtraMediaBulk, '+ រូបទី២,៣');
     syncBulkBtnLabel(DOM.btnDeleteSelected, 'លុប');
     syncBulkBtnLabel(DOM.btnDraftSelected, 'ផ្ញើ FB Draft');
     syncBulkBtnLabel(DOM.btnScheduleSelected, 'ផ្ញើ FB Schedule');
@@ -653,16 +802,429 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   };
 
+  // ==========================================================================
+  // 🙏 Khmer Thank-You Caption Template, Donor Column Auto-Detector & Auto Date
+  // ==========================================================================
+  const parseLocalDateYMD = (ymd) => {
+    if (!ymd || typeof ymd !== 'string') return null;
+    const m = ymd.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    if (!m) return null;
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return Number.isNaN(d.getTime()) ? null : d;
+  };
+
+  const getEffectiveDateForPost = (post = null) => {
+    const mode = state.settings.captionDateMode || 'schedule';
+    if (mode === 'custom') {
+      const custom = parseLocalDateYMD(state.settings.captionCustomDate);
+      if (custom) return custom;
+    } else if (mode === 'schedule' && post && post.scheduledTime) {
+      const sched = new Date(post.scheduledTime);
+      if (!Number.isNaN(sched.getTime())) return sched;
+    }
+    return new Date();
+  };
+
+  const formatShortPostDates = (date) => {
+    const d = (date instanceof Date && !Number.isNaN(date.getTime())) ? date : new Date();
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const yyyy = d.getFullYear();
+    const ddmmyyyy = `${dd}/${mm}/${yyyy}`;
+    if (window.KhmerLunar && typeof window.KhmerLunar.fromDate === 'function') {
+      try {
+        const k = window.KhmerLunar.fromDate(d);
+        const toKh = window.KhmerLunar.toKhmerNum;
+        const lunarShort = `${k.moonDay} ខែ${k.lunarMonth} • ថ្ងៃទី${toKh(k.solarDay)} ខែ${k.solarMonth}`;
+        const full = window.KhmerLunar.formatFull(d);
+        return { ddmmyyyy, lunarShort, full };
+      } catch (err) {
+        console.warn('[KhmerLunar] short format failed:', err);
+      }
+    }
+    return { ddmmyyyy, lunarShort: ddmmyyyy, full: ddmmyyyy };
+  };
+
+  const formatKhmerDates = (date) => {
+    const d = (date instanceof Date && !Number.isNaN(date.getTime())) ? date : new Date();
+    if (window.KhmerLunar && typeof window.KhmerLunar.formatFull === 'function') {
+      try {
+        const lunar = window.KhmerLunar.formatLunar(d);
+        const solar = window.KhmerLunar.formatSolar(d);
+        return { lunar, solar, full: `${lunar} ត្រូវនឹង${solar}` };
+      } catch (err) {
+        console.warn('[KhmerLunar] format failed:', err);
+      }
+    }
+    const fallbackSolar = `ថ្ងៃទី${d.getDate()} ខែ${d.getMonth() + 1} ឆ្នាំ${d.getFullYear()}`;
+    return { lunar: fallbackSolar, solar: fallbackSolar, full: fallbackSolar };
+  };
+
+  const extractNameFromFilename = (fileName) => {
+    if (!fileName) return '';
+    let base = String(fileName).replace(/\.[^.]+$/, '').trim();
+    if (/^(?:poster(?:_template|_\d+)?|img[_-]?\d+|image[_-]?\d*|photo[_-]?\d*|dsc[_-]?\d+|pxl[_-]?\d+|screenshot[\s_-]*.*|whatsapp[\s_-]*.*|zalo[\s_-]*.*|\d+)$/i.test(base)) {
+      return '';
+    }
+    base = base.replace(/^(?:poster[_-])?(?:\d+|[០-៩]+)[_\-\s]+/i, '').trim();
+    if (!base || /^(?:\d+|[០-៩]+)$/.test(base)) return '';
+    return base.replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
+  };
+
+  const sanitizeBridgeFields = (rawFields) => {
+    if (!rawFields || typeof rawFields !== 'object' || Array.isArray(rawFields)) return {};
+    const out = {};
+    let count = 0;
+    for (const [k, v] of Object.entries(rawFields)) {
+      if (count >= 40) break;
+      const key = String(k || '').trim().slice(0, 120);
+      if (!key) continue;
+      if (v === undefined || v === null || typeof v === 'object') continue;
+      out[key] = String(v).trim().slice(0, 500);
+      count++;
+    }
+    return out;
+  };
+
+  const isNonMoneyHeader = (h) => /លេខទូរស័ព្ទ|ទូរស័ព្ទ|phone|tel|mobile|ល\.រ|លេខរៀង|ស្លាក|ឆ្នោត|ព្រះសង្ឃ|monk|date|ថ្ងៃ|កាលបរិច្ឆេទ|អាសយដ្ឋាន|address|ភូមិ|ឃុំ|ស្រុក|ខេត្ត|note|កំណត់|^id$|^code$|^no\.?$/i.test(String(h || '').trim());
+
+  const collectPosterHeadersAndSamples = (postsList = state.posts) => {
+    const headerSet = new Set();
+    const fieldsList = [];
+    let preferredNameHeader = '';
+    (postsList || []).forEach(p => {
+      const meta = p && p.posterMeta;
+      if (!meta) return;
+      if (!preferredNameHeader && meta.nameHeader) preferredNameHeader = meta.nameHeader;
+      if (Array.isArray(meta.headers)) {
+        meta.headers.forEach(h => { if (h) headerSet.add(String(h)); });
+      }
+      if (meta.fields && typeof meta.fields === 'object') {
+        Object.keys(meta.fields).forEach(k => { if (k) headerSet.add(String(k)); });
+        fieldsList.push(meta.fields);
+      }
+    });
+    return { headers: Array.from(headerSet), fieldsList, preferredNameHeader };
+  };
+
+  const detectPosterColumns = (headers, fieldsList = [], preferredNameHeader = '', options = {}) => {
+    const list = Array.isArray(headers) ? headers.filter(Boolean) : [];
+    if (list.length === 0) return { nameCol: '', amountCol: '' };
+    const ignoreOverrides = !!options.ignoreOverrides;
+
+    // 1. Name column (user override > Bulk Poster nameHeader > regex > col 2/1)
+    let nameCol = '';
+    if (!ignoreOverrides && state.settings.captionNameCol && list.includes(state.settings.captionNameCol)) {
+      nameCol = state.settings.captionNameCol;
+    } else if (preferredNameHeader && list.includes(preferredNameHeader)) {
+      nameCol = preferredNameHeader;
+    } else {
+      nameCol = list.find(h => /ឈ្មោះ|គោត្តនាម|សប្បុរសជន|ម្ចាស់|បេក្ខភាព|donor|name|owner/i.test(h)) || list[1] || list[0];
+    }
+
+    // 2. Amount column (user override > explicit header > explicit currency value)
+    let amountCol = '';
+    if (!ignoreOverrides && state.settings.captionAmountCol === '__none__') {
+      amountCol = '';
+    } else if (!ignoreOverrides && state.settings.captionAmountCol && list.includes(state.settings.captionAmountCol)) {
+      amountCol = state.settings.captionAmountCol;
+    } else {
+      amountCol = list.find(h =>
+        h !== nameCol &&
+        !isNonMoneyHeader(h) &&
+        /បច្ច័យ|ថវិកា|ទឹកប្រាក់|ប្រាក់|លុយ|ចំនួន|បរិច្ចាគ|តម្លៃ|សរុប|amount|money|donation|cash|price|total|riel|usd|khr|fund/i.test(h)
+      ) || '';
+
+      if (!amountCol && fieldsList.length > 0) {
+        amountCol = list.find(h =>
+          h !== nameCol &&
+          !isNonMoneyHeader(h) &&
+          fieldsList.some(f => {
+            const val = String((f && f[h]) || '').trim();
+            if (!val || /អង្គ|នាក់|សន្លឹក/.test(val)) return false;
+            return /(?:រៀល|ដុល្លារ|ដុល្លា|ម៉ឺន|មុឺន|ពាន់|រយ|លាន|៛|\$|usd|khr)/i.test(val);
+          })
+        ) || '';
+      }
+    }
+
+    return { nameCol, amountCol };
+  };
+
+  const formatAmountText = (raw) => {
+    const clean = String(raw == null ? '' : raw).trim();
+    if (!clean) return '';
+    if (/^[-–—_./]+$/.test(clean)) return '';
+    if (/^(?:គ្មាន|none|n\/a|null|undefined)$/i.test(clean)) return '';
+    if (/^(?:0+(?:[.,]0+)?|០+(?:[.,]០+)?)\s*(?:រៀល|៛|\$|usd|khr)?$/i.test(clean)) return '';
+    if (/^ចំនួន/.test(clean)) return clean;
+    return /^[0-9$]/.test(clean) ? `ចំនួន ${clean}` : `ចំនួន${clean}`;
+  };
+
+  const extractDonorFromPost = (post, batchContext = null) => {
+    const meta = post && post.posterMeta;
+    if (!meta) return { name: '', amount: '', lines: [] };
+
+    const fields = meta.fields && typeof meta.fields === 'object' ? meta.fields : {};
+    const postHeaders = Array.isArray(meta.headers) && meta.headers.length > 0
+      ? meta.headers
+      : Object.keys(fields);
+    const headers = (batchContext && batchContext.headers && batchContext.headers.length > 0)
+      ? batchContext.headers
+      : postHeaders;
+    const fieldsList = (batchContext && batchContext.fieldsList && batchContext.fieldsList.length > 0)
+      ? batchContext.fieldsList
+      : (Object.keys(fields).length > 0 ? [fields] : []);
+    const { nameCol, amountCol } = detectPosterColumns(headers, fieldsList, meta.nameHeader || (batchContext && batchContext.preferredNameHeader) || '');
+
+    let rawName = (nameCol && fields[nameCol] !== undefined) ? String(fields[nameCol]).trim() : '';
+    if (!rawName && meta.sourceFileName) {
+      rawName = extractNameFromFilename(meta.sourceFileName);
+    }
+    const rawAmount = (amountCol && fields[amountCol] !== undefined) ? String(fields[amountCol]).trim() : '';
+
+    const nameLines = rawName
+      .split(/\r?\n/)
+      .map(s => s.replace(/^\s*[-–—•*]+\s*/, '').trim())
+      .filter(Boolean);
+    const amountLines = rawAmount
+      .split(/\r?\n/)
+      .map(s => formatAmountText(s))
+      .filter(Boolean);
+
+    if (nameLines.length === 0) {
+      return { name: '', amount: amountLines[0] || '', lines: [] };
+    }
+
+    const lines = nameLines.map((line, i) => {
+      let amt = '';
+      if (amountLines.length === nameLines.length) {
+        amt = amountLines[i];
+      } else if (amountLines.length === 1 && i === nameLines.length - 1) {
+        amt = amountLines[0];
+      }
+      return amt ? `-${line} ${amt}` : `-${line}`;
+    });
+
+    return {
+      name: nameLines.join(' '),
+      amount: amountLines.join(', '),
+      lines
+    };
+  };
+
+  const formatDonorsForPost = (post, allPosts = state.posts, batchContext = null) => {
+    const scope = state.settings.captionDonorScope || 'per_post';
+    if (scope === 'batch_all') {
+      const collected = [];
+      (allPosts || []).forEach(p => {
+        const info = extractDonorFromPost(p, batchContext);
+        if (info.lines.length > 0) collected.push(...info.lines);
+      });
+      if (collected.length > 0) return collected.join('\n');
+    }
+    const single = extractDonorFromPost(post, batchContext);
+    if (single.lines.length > 0) return single.lines.join('\n');
+    return '-...';
+  };
+
+  const renderCaptionFromTemplate = (templateText, post, postIndex, allPosts = state.posts, batchContext = null) => {
+    const tpl = String(templateText || '');
+    const dates = formatKhmerDates(getEffectiveDateForPost(post));
+    const ctx = batchContext || collectPosterHeadersAndSamples(allPosts);
+    const donorInfo = extractDonorFromPost(post, ctx);
+    const donorsBlock = formatDonorsForPost(post, allPosts, ctx);
+
+    let out = tpl
+      .replace(/\{donors\}/gi, donorsBlock)
+      .replace(/\{name\}/gi, donorInfo.name || '...')
+      .replace(/\{amount\}/gi, donorInfo.amount || '')
+      .replace(/\{date_full\}/gi, dates.full)
+      .replace(/\{date_lunar\}/gi, dates.lunar)
+      .replace(/\{date_solar\}/gi, dates.solar)
+      .replace(/\{index\}/gi, String(postIndex + 1));
+
+    // Trim dangling spaces on lines where optional {amount} resolved to empty
+    out = out.replace(/[ \t]+\n/g, '\n').replace(/[ \t]+$/g, '');
+    return { text: out, dates };
+  };
+
+  const KHMER_FULL_DATE_LINE_RE = /ថ្ងៃ(?:អាទិត្យ|ចន្ទ|អង្គារ|ពុធ|ព្រហស្បតិ៍|សុក្រ|សៅរ៍)\s+[០-៩]+(?:កើត|រោច)\s+ខែ[^\n]+?ពុទ្ធសករាជ\s+[០-៩]+\s+ត្រូវនឹងថ្ងៃទី[០-៩]+\s+ខែ[^\n]+?ឆ្នាំ[០-៩]+/g;
+  const KHMER_LUNAR_ONLY_RE = /ថ្ងៃ(?:អាទិត្យ|ចន្ទ|អង្គារ|ពុធ|ព្រហស្បតិ៍|សុក្រ|សៅរ៍)\s+[០-៩]+(?:កើត|រោច)\s+ខែ[^\n]+?ពុទ្ធសករាជ\s+[០-៩]+/g;
+  const KHMER_SOLAR_ONLY_RE = /ថ្ងៃទី[០-៩]+\s+ខែ(?:មករា|កុម្ភៈ|មីនា|មេសា|ឧសភា|មិថុនា|កក្កដា|សីហា|កញ្ញា|តុលា|វិច្ឆិកា|ធ្នូ)\s+ឆ្នាំ[០-៩]+/g;
+
+  const syncPostAutoDate = (post) => {
+    if (!post || post.status === 'published' || !post.caption) return false;
+
+    const nextDates = formatKhmerDates(getEffectiveDateForPost(post));
+    let updated = post.caption;
+    let matched = false;
+
+    if (post.lastAutoDates) {
+      if (post.lastAutoDates.full && updated.includes(post.lastAutoDates.full)) {
+        updated = updated.split(post.lastAutoDates.full).join(nextDates.full);
+        matched = true;
+      } else {
+        if (post.lastAutoDates.lunar && updated.includes(post.lastAutoDates.lunar)) {
+          updated = updated.split(post.lastAutoDates.lunar).join(nextDates.lunar);
+          matched = true;
+        }
+        if (post.lastAutoDates.solar && updated.includes(post.lastAutoDates.solar)) {
+          updated = updated.split(post.lastAutoDates.solar).join(nextDates.solar);
+          matched = true;
+        }
+      }
+    }
+
+    if (!matched) {
+      KHMER_FULL_DATE_LINE_RE.lastIndex = 0;
+      if (KHMER_FULL_DATE_LINE_RE.test(updated)) {
+        KHMER_FULL_DATE_LINE_RE.lastIndex = 0;
+        updated = updated.replace(KHMER_FULL_DATE_LINE_RE, nextDates.full);
+        matched = true;
+      } else {
+        KHMER_LUNAR_ONLY_RE.lastIndex = 0;
+        if (KHMER_LUNAR_ONLY_RE.test(updated)) {
+          KHMER_LUNAR_ONLY_RE.lastIndex = 0;
+          updated = updated.replace(KHMER_LUNAR_ONLY_RE, nextDates.lunar);
+          matched = true;
+        }
+        KHMER_SOLAR_ONLY_RE.lastIndex = 0;
+        if (KHMER_SOLAR_ONLY_RE.test(updated)) {
+          KHMER_SOLAR_ONLY_RE.lastIndex = 0;
+          updated = updated.replace(KHMER_SOLAR_ONLY_RE, nextDates.solar);
+          matched = true;
+        }
+      }
+    }
+
+    if (matched) {
+      const changed = updated !== post.caption;
+      post.caption = updated;
+      post.lastAutoDates = nextDates;
+      return changed;
+    }
+    return false;
+  };
+
+  const syncPostAutoDateOnScheduleChange = (post) => {
+    if ((state.settings.captionDateMode || 'schedule') !== 'schedule') return false;
+    return syncPostAutoDate(post);
+  };
+
+  const refreshKhmerDatePreview = () => {
+    if (!DOM.khmerDateAutoPreview) return;
+    const mode = state.settings.captionDateMode || 'schedule';
+    const samplePost = (mode === 'schedule' && state.posts.length > 0)
+      ? (state.posts.find(p => p.id === state.activePreviewPostId) || state.posts[0])
+      : null;
+    const dates = formatKhmerDates(getEffectiveDateForPost(samplePost));
+    DOM.khmerDateAutoPreview.textContent = mode === 'schedule'
+      ? `📅 តាមថ្ងៃ Schedule (គំរូ)៖ ${dates.full}`
+      : `📅 ${dates.full}`;
+  };
+
+  const syncCaptionTemplateUI = () => {
+    const tpl = typeof state.settings.captionTemplate === 'string'
+      ? state.settings.captionTemplate
+      : DEFAULT_THANK_YOU_TEMPLATE;
+    if (DOM.globalCaptionInput && DOM.globalCaptionInput.value !== tpl) {
+      DOM.globalCaptionInput.value = tpl;
+    }
+    if (DOM.autoApplyTemplateCheckbox) {
+      DOM.autoApplyTemplateCheckbox.checked = state.settings.captionAutoApply !== false;
+    }
+    const dateMode = state.settings.captionDateMode || 'schedule';
+    if (DOM.captionDateModeSelect) DOM.captionDateModeSelect.value = dateMode;
+    if (DOM.captionCustomDateRow) {
+      DOM.captionCustomDateRow.classList.toggle('ty-hidden', dateMode !== 'custom');
+    }
+    if (DOM.captionCustomDateInput) {
+      if (!state.settings.captionCustomDate) {
+        const now = new Date();
+        const ymd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        DOM.captionCustomDateInput.value = ymd;
+      } else {
+        DOM.captionCustomDateInput.value = state.settings.captionCustomDate;
+      }
+    }
+    if (DOM.captionDonorScopeSelect) {
+      DOM.captionDonorScopeSelect.value = state.settings.captionDonorScope || 'per_post';
+    }
+
+    // Column mapping selects (shown automatically when Bulk Poster Excel columns exist)
+    syncCaptionColMapUI();
+    refreshKhmerDatePreview();
+  };
+
+  let lastColMapSignature = '';
+  const syncCaptionColMapUI = () => {
+    const { headers, fieldsList, preferredNameHeader } = collectPosterHeadersAndSamples(state.posts);
+    if (!DOM.captionColMapBox || !DOM.captionNameColSelect || !DOM.captionAmountColSelect) return;
+
+    if (headers.length === 0) {
+      DOM.captionColMapBox.classList.add('ty-hidden');
+      lastColMapSignature = '';
+      return;
+    }
+
+    DOM.captionColMapBox.classList.remove('ty-hidden');
+    const detected = detectPosterColumns(headers, fieldsList, preferredNameHeader, { ignoreOverrides: true });
+    const sig = JSON.stringify([headers, detected.nameCol, detected.amountCol, state.settings.captionNameCol || '', state.settings.captionAmountCol || '']);
+    if (sig === lastColMapSignature) return;
+    lastColMapSignature = sig;
+
+    const prevNameSetting = state.settings.captionNameCol || '';
+    DOM.captionNameColSelect.innerHTML =
+      `<option value="">ស្វ័យប្រវត្តិ (${escapeHtml(detected.nameCol || 'Auto')})</option>` +
+      headers.map(h => `<option value="${escapeHtml(h)}">${escapeHtml(h)}</option>`).join('');
+    DOM.captionNameColSelect.value = headers.includes(prevNameSetting) ? prevNameSetting : '';
+
+    const prevAmtSetting = state.settings.captionAmountCol || '';
+    const autoAmtLabel = detected.amountCol ? detected.amountCol : 'គ្មានលុយ';
+    DOM.captionAmountColSelect.innerHTML =
+      `<option value="">ស្វ័យប្រវត្តិ (${escapeHtml(autoAmtLabel)})</option>` +
+      `<option value="__none__">គ្មាន (បង្ហាញតែឈ្មោះ)</option>` +
+      headers.map(h => `<option value="${escapeHtml(h)}">${escapeHtml(h)}</option>`).join('');
+    DOM.captionAmountColSelect.value = (prevAmtSetting === '__none__' || headers.includes(prevAmtSetting)) ? prevAmtSetting : '';
+  };
+
+  const applyTemplateToTargetPosts = (targetPosts, templateText = null) => {
+    const tpl = (templateText !== null ? templateText : (DOM.globalCaptionInput ? DOM.globalCaptionInput.value : state.settings.captionTemplate)) || '';
+    if (!tpl.trim() || !Array.isArray(targetPosts) || targetPosts.length === 0) return 0;
+    const ctx = collectPosterHeadersAndSamples(state.posts);
+    let updated = 0;
+    targetPosts.forEach((post) => {
+      if (!post || post.status === 'published') return;
+      const idx = state.posts.indexOf(post);
+      const rendered = renderCaptionFromTemplate(tpl, post, idx >= 0 ? idx : updated, state.posts, ctx);
+      post.caption = rendered.text;
+      post.lastAutoDates = rendered.dates;
+      updated++;
+    });
+    return updated;
+  };
+
   // Create a Blank Text-Only Post (with optional ability to attach images later)
   const createBlankTextPost = () => {
     const newPost = createPostObject(null, [], '');
-    mutateState(s => s.posts.push(newPost), { renderPosts: true, renderPreview: true, previewPostId: newPost.id });
+    mutateState(s => {
+      s.posts.push(newPost);
+      if (s.settings.captionAutoApply !== false) {
+        const tpl = (DOM.globalCaptionInput ? DOM.globalCaptionInput.value : s.settings.captionTemplate) || '';
+        if (tpl.trim()) {
+          const rendered = renderCaptionFromTemplate(tpl, newPost, s.posts.length - 1, s.posts);
+          newPost.caption = rendered.text;
+          newPost.lastAutoDates = rendered.dates;
+        }
+      }
+    }, { renderPosts: true, renderPreview: true, previewPostId: newPost.id });
     logMessage(`✍️ បានបង្កើត Text Post #${state.posts.length} ថ្មី!`, 'success');
     showToast(`✍️ បានបង្កើត Text Post #${state.posts.length} ថ្មី!`, 'success');
   };
 
   // Create a New Post Object
-  const createPostObject = (primaryImageUrl, extraImages = [], caption = '', scheduledTime = null) => {
+  const createPostObject = (primaryImageUrl, extraImages = [], caption = '', scheduledTime = null, posterMeta = null) => {
     const postCount = state.posts.length + 1;
     const selectedGroupIds = state.destinations.filter(d => d.selected).map(d => d.id);
 
@@ -680,7 +1242,9 @@ document.addEventListener('DOMContentLoaded', () => {
       fbIsPublished: null,
       pageResults: [],
       isSimulated: false,
-      lastError: null
+      lastError: null,
+      posterMeta: posterMeta || null,
+      lastAutoDates: null
     };
   };
 
@@ -720,6 +1284,7 @@ document.addEventListener('DOMContentLoaded', () => {
       post.scheduledTime = isoLocal;
       post.status = 'scheduled';
       post.lastError = null;
+      syncPostAutoDateOnScheduleChange(post);
       updatedCount++;
     });
 
@@ -729,10 +1294,14 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     mutateState(null, { renderPosts: true, renderPreview: true });
+    refreshKhmerDatePreview();
+    const intervalLabel = intervalMins >= 1440
+      ? `${intervalMins / 1440} ថ្ងៃ`
+      : (intervalMins >= 60 ? `${intervalMins / 60} ម៉ោង` : `${intervalMins} នាទី`);
     const toastMsg = wasBumped
-      ? `ម៉ោងចាស់ហួសពេល ➜ កែស្វ័យប្រវត្តិទៅ +១៥ នាទី និងកំណត់ម៉ោងជូន ${updatedCount} Posts!`
-      : `បានកំណត់ម៉ោង Schedule ជូន ${updatedCount} Posts (ចន្លោះ ${intervalMins} នាទី)!`;
-    logMessage(`បានកំណត់ម៉ោង Schedule ជូន Posts ចំនួន ${updatedCount} ដោយជោគជ័យ!${wasBumped ? ' (បានរំកិលម៉ោងចាប់ផ្តើមទៅ +15 នាទីស្វ័យប្រវត្តិ)' : ''}`, 'success');
+      ? `ម៉ោងចាស់ហួសពេល ➜ កែទៅ +១៥ នាទី និងកំណត់ម៉ោងជូន ${updatedCount} Posts (ចន្លោះ ${intervalLabel})!`
+      : `បានកំណត់ម៉ោង & កាលបរិច្ឆេទជូន ${updatedCount} Posts (ចន្លោះ ${intervalLabel})!`;
+    logMessage(`បានកំណត់ម៉ោង Schedule ជូន Posts ចំនួន ${updatedCount} (ចន្លោះ ${intervalLabel}) ដោយជោគជ័យ!${wasBumped ? ' (បានរំកិលម៉ោងចាប់ផ្តើមទៅ +15 នាទីស្វ័យប្រវត្តិ)' : ''}`, 'success');
     showToast(toastMsg, 'success');
   };
 
@@ -1037,6 +1606,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       refreshIcons();
       updateStats();
+      syncCaptionColMapUI();
       return;
     }
 
@@ -1051,6 +1621,8 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
+    const batchDonorCtx = collectPosterHeadersAndSamples(state.posts);
+
     filteredPosts.forEach((post, index) => {
       const globalIndex = state.posts.findIndex(p => p.id === post.id) + 1;
       const card = document.createElement('div');
@@ -1060,6 +1632,19 @@ document.addEventListener('DOMContentLoaded', () => {
       // Primary & Extra Images Thumbnails
       const mainImg = post.images[0] || '';
       const extraImgs = post.images.slice(1);
+      const donorInfo = post.posterMeta ? extractDonorFromPost(post, batchDonorCtx) : null;
+      const donorChipHtml = (donorInfo && donorInfo.name)
+        ? `<span class="post-donor-chip" title="${escapeHtml(donorInfo.lines.join(' | '))}">👤 ${escapeHtml(donorInfo.name)}${donorInfo.amount ? ` • ${escapeHtml(donorInfo.amount)}` : ''}</span>`
+        : '';
+      const shortDates = formatShortPostDates(getEffectiveDateForPost(post));
+      const khNum = (n) => (window.KhmerLunar && typeof window.KhmerLunar.toKhmerNum === 'function') ? window.KhmerLunar.toKhmerNum(n) : String(n);
+      const syncExtraLabel = extraImgs.length === 1
+        ? 'ដាក់រូបទី២ ទៅ Posts ផ្សេង'
+        : `ដាក់រូបទី២-${khNum(extraImgs.length + 1)} ទៅ Posts ផ្សេង`;
+      const syncExtraBtnHtml = extraImgs.length > 0
+        ? `<button type="button" class="btn-sync-extra-media" data-post-id="${post.id}" title="ចម្លងរូបបន្ថែម (${extraImgs.length} សន្លឹក) ពី Post នេះទៅដាក់លើ Posts ផ្សេងទៀត (ឬ Posts ដែលបានធីកជ្រើស) ដោយ 1 Click"><i data-lucide="copy-plus"></i><span>${syncExtraLabel}</span></button>`
+        : '';
+      const captionRows = Math.min(9, Math.max(4, String(post.caption || '').split('\n').length + 1));
 
       card.innerHTML = `
         <!-- Left: Media Section -->
@@ -1082,6 +1667,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             <button class="btn-add-extra-media" data-post-id="${post.id}" title="បន្ថែមរូបភាពចូលក្នុង Post នេះ">+<i data-lucide="image"></i></button>
           </div>
+          ${syncExtraBtnHtml}
         </div>
 
         <!-- Right: Details Section -->
@@ -1090,12 +1676,15 @@ document.addEventListener('DOMContentLoaded', () => {
             <div class="post-number">
               <input type="checkbox" class="post-select-cb" data-id="${post.id}" ${post.selected ? 'checked' : ''} />
               <span class="post-title-label" data-id="${post.id}" title="ចុចដើម្បីមើល Preview">Post #${globalIndex}</span>
+              <span class="post-date-solar-chip" data-id="${post.id}" title="ថ្ងៃ/ខែ/ឆ្នាំ កំណត់ផុស">(${escapeHtml(shortDates.ddmmyyyy)})</span>
+              <span class="post-date-lunar-chip" data-id="${post.id}" title="${escapeHtml(shortDates.full)}">${escapeHtml(shortDates.lunarShort)}</span>
+              ${donorChipHtml}
             </div>
             <span class="status-badge ${escapeHtml(post.status)}">● ${getPostStatusLabel(post.status)}</span>
           </div>
 
           <!-- Caption Text Area -->
-          <textarea class="form-control post-caption-input" data-id="${post.id}" rows="3" placeholder="បញ្ចូល Caption សម្រាប់ Post នេះ...">${escapeHtml(post.caption || '')}</textarea>
+          <textarea class="form-control post-caption-input" data-id="${post.id}" rows="${captionRows}" placeholder="បញ្ចូល Caption សម្រាប់ Post នេះ...">${escapeHtml(post.caption || '')}</textarea>
 
           <!-- Verified Facebook API Result / Error Bar -->
           ${renderPostResultBar(post)}
@@ -1165,14 +1754,20 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     });
 
-    // Caption Input Change
+    // Caption Input Change (debounced persist via mutateState)
+    let postCaptionSaveTimer = null;
     document.querySelectorAll('.post-caption-input').forEach(ta => {
       ta.addEventListener('input', (e) => {
         const id = e.currentTarget.dataset.id;
+        const val = e.currentTarget.value;
         const post = state.posts.find(p => p.id === id);
         if (post) {
-          post.caption = e.currentTarget.value;
+          post.caption = val;
           if (state.activePreviewPostId === post.id) renderFBPreview(post.id);
+          clearTimeout(postCaptionSaveTimer);
+          postCaptionSaveTimer = setTimeout(() => {
+            mutateState(null, { save: true });
+          }, 300);
         }
       });
     });
@@ -1181,12 +1776,29 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('.post-time-input').forEach(ti => {
       ti.addEventListener('change', (e) => {
         const id = e.currentTarget.dataset.id;
+        const val = e.currentTarget.value;
         const post = state.posts.find(p => p.id === id);
         if (post) {
-          post.scheduledTime = e.currentTarget.value;
-          post.status = 'scheduled';
-          updateStats();
-          if (state.activePreviewPostId === post.id) renderFBPreview(post.id);
+          const prevCaption = post.caption;
+          mutateState(() => {
+            post.scheduledTime = val;
+            post.status = 'scheduled';
+            syncPostAutoDateOnScheduleChange(post);
+          }, { updateStats: true, renderPreview: state.activePreviewPostId === post.id, previewPostId: post.id });
+          if (post.caption !== prevCaption) {
+            const ta = document.querySelector(`.post-caption-input[data-id="${post.id}"]`);
+            if (ta) ta.value = post.caption;
+          }
+          // Live update dual date chips on this card header
+          const updatedShort = formatShortPostDates(getEffectiveDateForPost(post));
+          const solarChip = document.querySelector(`.post-date-solar-chip[data-id="${post.id}"]`);
+          const lunarChip = document.querySelector(`.post-date-lunar-chip[data-id="${post.id}"]`);
+          if (solarChip) solarChip.textContent = `(${updatedShort.ddmmyyyy})`;
+          if (lunarChip) {
+            lunarChip.textContent = updatedShort.lunarShort;
+            lunarChip.title = updatedShort.full;
+          }
+          refreshKhmerDatePreview();
         }
       });
     });
@@ -1197,6 +1809,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const id = e.currentTarget.dataset.postId;
         state.targetPostForExtraMedia = id;
         DOM.extraFileInput.click();
+      });
+    });
+
+    // 1-Click Copy Extra Media (Photo #2, #3...) to Other Posts
+    document.querySelectorAll('.btn-sync-extra-media').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const id = e.currentTarget.dataset.postId;
+        copyPostExtraMediaToOtherPosts(id);
       });
     });
 
@@ -1303,22 +1923,31 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let loadedCount = 0;
     const totalImages = imageFiles.length;
+    const newlyCreatedPosts = new Array(totalImages);
 
-    imageFiles.forEach(file => {
+    imageFiles.forEach((file, idx) => {
       const reader = new FileReader();
       reader.onload = (e) => {
         const imgUrl = e.target.result;
-        const newPost = createPostObject(imgUrl);
-        state.posts.push(newPost);
+        const extracted = extractNameFromFilename(file.name);
+        const meta = extracted ? { fields: {}, headers: [], nameHeader: '', sourceFileName: file.name } : null;
+        newlyCreatedPosts[idx] = createPostObject(imgUrl, [], '', null, meta);
         loadedCount++;
 
         if (loadedCount === totalImages) {
-          if (DOM.autoSplitCheckbox.checked) {
+          const ordered = newlyCreatedPosts.filter(Boolean);
+          const autoSplit = !!(DOM.autoSplitCheckbox && DOM.autoSplitCheckbox.checked);
+          mutateState(s => {
+            ordered.forEach(p => s.posts.push(p));
+          }, { save: false });
+          if (autoSplit) {
             calculateAutoSchedules();
-          } else {
-            mutateState(null, { renderPosts: true });
           }
-          renderFBPreview(state.posts[state.posts.length - 1].id);
+          if (state.settings.captionAutoApply !== false) {
+            applyTemplateToTargetPosts(ordered);
+          }
+          mutateState(null, { renderPosts: true, renderPreview: true, previewPostId: ordered[ordered.length - 1].id });
+          syncCaptionTemplateUI();
           logMessage(`✅ បានបញ្ចូលរូបភាព Bulk ចំនួន ${totalImages} ➜ Posts ${totalImages} ត្រូវបានបង្កើតដោយជោគជ័យ!`, 'success');
           showToast(`បានបន្ថែមរូបភាព ${totalImages} ➜ បង្កើត ${totalImages} Posts!`, 'success');
           DOM.bulkFileInput.value = '';
@@ -1328,26 +1957,199 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   };
 
-  // Handle Adding Extra Media to a Post
-  DOM.extraFileInput.addEventListener('change', (e) => {
-    const files = Array.from(e.target.files);
+  // Compress & normalize extra media file (Facebook max 2048px JPEG 0.9, safe fallback to FileReader)
+  const MAX_IMAGES_PER_POST = 20;
+
+  const readFileAsDataUrl = (file) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => resolve(ev.target.result);
+    reader.onerror = () => reject(new Error('read_failed'));
+    reader.readAsDataURL(file);
+  });
+
+  const compressImageFileToDataUrl = async (file) => {
+    try {
+      return await posterBlobToJpegDataUrl(file);
+    } catch (_) {
+      return await readFileAsDataUrl(file);
+    }
+  };
+
+  const getBulkExtraMediaTargets = (excludePostId = null) => {
+    const anyOtherSelected = state.posts.some(p => p.selected && p.id !== excludePostId);
+    if (anyOtherSelected) {
+      return {
+        mode: 'selected',
+        targets: state.posts.filter(p => p.selected && p.id !== excludePostId && p.status !== 'published')
+      };
+    }
+    return {
+      mode: 'all',
+      targets: state.posts.filter(p => p.id !== excludePostId && p.status !== 'published')
+    };
+  };
+
+  const appendExtraImagesToPosts = (targetPosts, extraImages) => {
+    let updatedPostsCount = 0;
+    let totalAddedImages = 0;
+    let cappedPostsCount = 0;
+
+    mutateState(() => {
+      targetPosts.forEach(post => {
+        if (!post || !Array.isArray(post.images)) return;
+        let addedHere = 0;
+        let hitCap = false;
+        extraImages.forEach(imgUrl => {
+          if (!imgUrl) return;
+          if (post.images.includes(imgUrl)) return; // deduplicate
+          if (post.images.length >= MAX_IMAGES_PER_POST) {
+            hitCap = true;
+            return;
+          }
+          post.images.push(imgUrl);
+          addedHere++;
+          totalAddedImages++;
+        });
+        if (addedHere > 0) updatedPostsCount++;
+        if (hitCap) cappedPostsCount++;
+      });
+    }, { renderPosts: true, renderPreview: true });
+
+    return { updatedPostsCount, totalAddedImages, cappedPostsCount };
+  };
+
+  const copyPostExtraMediaToOtherPosts = (sourcePostId) => {
+    const sourcePost = state.posts.find(p => p.id === sourcePostId);
+    const extraImages = (sourcePost && Array.isArray(sourcePost.images)) ? sourcePost.images.slice(1) : [];
+    if (extraImages.length === 0) {
+      showToast('Post នេះមិនទាន់មានរូបទី ២, ៣ ទេ!', 'warning');
+      return;
+    }
+
+    const { mode, targets } = getBulkExtraMediaTargets(sourcePostId);
+    if (targets.length === 0) {
+      showToast(
+        mode === 'selected'
+          ? 'Posts ដែលបានជ្រើសត្រូវបាន Publish រួចហើយ (មិនអាចបន្ថែមរូបទៀតទេ)!'
+          : 'មិនមាន Post ផ្សេងទៀតសម្រាប់ដាក់រូបបន្ថែមទេ!',
+        'warning'
+      );
+      return;
+    }
+
+    const { updatedPostsCount, cappedPostsCount } = appendExtraImagesToPosts(targets, extraImages);
+    if (updatedPostsCount === 0) {
+      showToast('Posts គោលដៅទាំងអស់មានរូបបន្ថែមទាំងនេះរួចហើយ (មិនបន្ថែមស្ទួន)!', 'info', 3000);
+      return;
+    }
+
+    const scopeLabel = mode === 'selected' ? 'ដែលបានជ្រើស' : 'ផ្សេងទៀត';
+    const capNote = cappedPostsCount > 0 ? ` (${cappedPostsCount} Post ពេញ ${MAX_IMAGES_PER_POST} រូប)` : '';
+    const msg = `✅ បានដាក់រូបបន្ថែម ${extraImages.length} សន្លឹក ទៅលើ ${updatedPostsCount} Posts ${scopeLabel}ដោយ 1 Click${capNote}!`;
+    logMessage(msg, 'success');
+    showToast(msg, 'success', 3800);
+  };
+
+  // Handle Adding Extra Media to a Single Post (compressed + ordered + persisted via mutateState)
+  DOM.extraFileInput.addEventListener('change', async (e) => {
+    const files = Array.from(e.target.files || []).filter(f => f.type.startsWith('image/'));
     const postId = state.targetPostForExtraMedia;
     const post = state.posts.find(p => p.id === postId);
-
-    if (post && files.length > 0) {
-      files.forEach(file => {
-        const reader = new FileReader();
-        reader.onload = (ev) => {
-          post.images.push(ev.target.result);
-          renderPosts();
-          renderFBPreview(post.id);
-          logMessage(`បានបន្ថែមរូបភាពចូលក្នុង Post (${post.images.length} photos)`, 'success');
-        };
-        reader.readAsDataURL(file);
-      });
-    }
     DOM.extraFileInput.value = '';
+
+    if (!post || files.length === 0) return;
+
+    const encodedList = [];
+    for (const file of files) {
+      try {
+        encodedList.push(await compressImageFileToDataUrl(file));
+      } catch (err) {
+        console.warn('[ExtraMedia] failed to read file:', file.name, err);
+      }
+    }
+    if (encodedList.length === 0) {
+      showToast('មិនអាចអានឯកសាររូបភាពបានទេ!', 'error');
+      return;
+    }
+
+    let addedCount = 0;
+    mutateState(() => {
+      encodedList.forEach(imgUrl => {
+        if (!post.images.includes(imgUrl) && post.images.length < MAX_IMAGES_PER_POST) {
+          post.images.push(imgUrl);
+          addedCount++;
+        }
+      });
+    }, { renderPosts: true, renderPreview: true, previewPostId: post.id });
+
+    if (addedCount > 0) {
+      logMessage(`បានបន្ថែមរូបភាព ${addedCount} សន្លឹកចូលក្នុង Post (សរុប ${post.images.length} រូប)`, 'success');
+      showToast(`✅ បានបន្ថែមរូបទី ${post.images.length} ចូល Post នេះ! (អាចចុច "ដាក់រូបទី២ ទៅ Posts ផ្សេង" បាន)`, 'success', 3500);
+    } else {
+      showToast('រូបភាពនេះមាននៅក្នុង Post រួចហើយ!', 'info');
+    }
   });
+
+  // Toolbar 1-Click Bulk Extra Media (+ រូបទី២,៣ -> attach selected images to All or Selected Posts)
+  if (DOM.btnAddExtraMediaBulk && DOM.bulkExtraFileInput) {
+    DOM.btnAddExtraMediaBulk.addEventListener('click', () => {
+      if (state.posts.length === 0) {
+        showToast('មិនទាន់មាន Post ទេ! សូម Upload រូបភាព ឬបង្កើត Post ជាមុនសិន។', 'warning');
+        return;
+      }
+      const { mode, targets } = getBulkExtraMediaTargets(null);
+      if (targets.length === 0) {
+        showToast(
+          mode === 'selected'
+            ? 'Posts ដែលបានជ្រើសត្រូវបាន Publish រួចហើយ!'
+            : 'Posts ទាំងអស់ត្រូវបាន Publish រួចហើយ (មិនអាចបន្ថែមរូបទៀតទេ)!',
+          'warning'
+        );
+        return;
+      }
+      DOM.bulkExtraFileInput.click();
+    });
+
+    DOM.bulkExtraFileInput.addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files || []).filter(f => f.type.startsWith('image/'));
+      DOM.bulkExtraFileInput.value = '';
+      if (files.length === 0) {
+        showToast('សូមជ្រើសរើសឯកសាររូបភាព (JPG / PNG / WebP)!', 'warning');
+        return;
+      }
+
+      const { mode, targets } = getBulkExtraMediaTargets(null);
+      if (targets.length === 0) {
+        showToast('មិនមាន Post សម្រាប់បន្ថែមរូបទេ!', 'warning');
+        return;
+      }
+
+      const encodedList = [];
+      for (const file of files) {
+        try {
+          encodedList.push(await compressImageFileToDataUrl(file));
+        } catch (err) {
+          console.warn('[BulkExtraMedia] failed to read file:', file.name, err);
+        }
+      }
+      if (encodedList.length === 0) {
+        showToast('មិនអាចអានឯកសាររូបភាពបានទេ!', 'error');
+        return;
+      }
+
+      const { updatedPostsCount, cappedPostsCount } = appendExtraImagesToPosts(targets, encodedList);
+      if (updatedPostsCount === 0) {
+        showToast('Posts គោលដៅទាំងអស់មានរូបទាំងនេះរួចហើយ (មិនបន្ថែមស្ទួន)!', 'info', 3000);
+        return;
+      }
+
+      const scopeLabel = mode === 'selected' ? 'ដែលបានជ្រើស' : 'ទាំងអស់';
+      const capNote = cappedPostsCount > 0 ? ` (${cappedPostsCount} Post ពេញ ${MAX_IMAGES_PER_POST} រូប)` : '';
+      const msg = `✅ បានបន្ថែមរូបទី២+ ចំនួន ${encodedList.length} សន្លឹក ទៅលើ ${updatedPostsCount} Posts ${scopeLabel}${capNote}!`;
+      logMessage(msg, 'success');
+      showToast(msg, 'success', 4000);
+    });
+  }
 
   // Helper to convert base64 Data URI to binary Blob for Facebook Photo API
   const dataURItoBlob = (dataURI) => {
@@ -2039,8 +2841,27 @@ document.addEventListener('DOMContentLoaded', () => {
       headerProfileBadge.addEventListener('click', () => DOM.settingsModal.classList.add('active'));
     }
 
-    // Auto-Schedule Button
+    // Auto-Schedule Button + Instant Recalculate when Interval or Start Time changes
     DOM.btnApplyAutoSchedule.addEventListener('click', calculateAutoSchedules);
+
+    if (DOM.scheduleInterval) {
+      DOM.scheduleInterval.addEventListener('change', () => {
+        mutateState(s => {
+          s.settings.scheduleInterval = DOM.scheduleInterval.value;
+        }, { save: true });
+        if (state.posts.length > 0) {
+          calculateAutoSchedules();
+        }
+      });
+    }
+
+    if (DOM.scheduleStartTime) {
+      DOM.scheduleStartTime.addEventListener('change', () => {
+        if (state.posts.length > 0 && DOM.scheduleStartTime.value) {
+          calculateAutoSchedules();
+        }
+      });
+    }
 
     // Push All Scheduled Posts directly to Facebook Native Schedule (with stale-time auto-bump!)
     if (DOM.btnPushAllNativeSchedule) {
@@ -2083,7 +2904,7 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
-    // Global Caption Apply Button
+    // Global Caption Apply Button (supports {donors}, {name}, {amount}, {date_full}, {date_lunar}, {date_solar}, {index})
     DOM.btnApplyGlobalCaption.addEventListener('click', () => {
       if (state.posts.length === 0) {
         showToast('មិនទាន់មាន Post ទេ! សូម Upload រូបភាព ឬបង្កើត Text Post ជាមុនសិន។', 'warning');
@@ -2095,14 +2916,152 @@ document.addEventListener('DOMContentLoaded', () => {
         DOM.globalCaptionInput.focus();
         return;
       }
+      let updatedCount = 0;
       mutateState(s => {
-        s.posts.forEach((post, idx) => {
-          post.caption = captionText.replace(/\{index\}/g, idx + 1);
-        });
+        s.settings.captionTemplate = DOM.globalCaptionInput.value;
+        updatedCount = applyTemplateToTargetPosts(s.posts, captionText);
       }, { renderPosts: true, renderPreview: true });
-      logMessage(`បានដាក់ Caption រួមទៅកាន់ Posts ទាំង ${state.posts.length}!`, 'success');
-      showToast(`បានដាក់ Caption រួមលើ Posts ទាំង ${state.posts.length}!`, 'success');
+      const skipped = state.posts.length - updatedCount;
+      const msg = skipped > 0
+        ? `បានដាក់ទម្រង់ Caption លើ ${updatedCount} Posts (រំលង ${skipped} Published)!`
+        : `បានដាក់ទម្រង់ Caption លើ Posts ទាំង ${updatedCount}!`;
+      logMessage(msg, 'success');
+      showToast(msg, 'success');
     });
+
+    // Save Caption Template continuously as user types (debounced)
+    let templateSaveTimer = null;
+    if (DOM.globalCaptionInput) {
+      DOM.globalCaptionInput.addEventListener('input', () => {
+        clearTimeout(templateSaveTimer);
+        templateSaveTimer = setTimeout(() => {
+          mutateState(s => {
+            s.settings.captionTemplate = DOM.globalCaptionInput.value;
+          }, { save: true });
+        }, 250);
+      });
+    }
+
+    // Load Default Thank-You Template Button
+    if (DOM.btnLoadThankYouTemplate) {
+      DOM.btnLoadThankYouTemplate.addEventListener('click', () => {
+        DOM.globalCaptionInput.value = DEFAULT_THANK_YOU_TEMPLATE;
+        mutateState(s => {
+          s.settings.captionTemplate = DEFAULT_THANK_YOU_TEMPLATE;
+        }, { save: true });
+        DOM.globalCaptionInput.focus();
+        logMessage('🙏 បានផ្ទុកទម្រង់ "សូមថ្លែងអំណរគុណ" ស្ដង់ដារ!', 'info');
+        showToast('🙏 បានផ្ទុកទម្រង់ "សូមថ្លែងអំណរគុណ" រួចរាល់!', 'success', 2600);
+      });
+    }
+
+    // Auto-Apply Template Checkbox
+    if (DOM.autoApplyTemplateCheckbox) {
+      DOM.autoApplyTemplateCheckbox.addEventListener('change', (e) => {
+        const checked = e.currentTarget.checked;
+        mutateState(s => {
+          s.settings.captionAutoApply = checked;
+        }, { save: true });
+        showToast(checked ? '✅ បើកការដាក់ទម្រង់ស្វ័យប្រវត្តិពេលទទួល Poster' : '⏸️ បានបិទការដាក់ទម្រង់ស្វ័យប្រវត្តិ', 'info', 2200);
+      });
+    }
+
+    // Dynamic Placeholder Pill Click (inserts at cursor inside #globalCaptionInput)
+    document.querySelectorAll('#thankYouCaptionBox .ty-tag-pill').forEach(pill => {
+      pill.addEventListener('click', (e) => {
+        const token = e.currentTarget.dataset.placeholder;
+        if (!token || !DOM.globalCaptionInput) return;
+        const ta = DOM.globalCaptionInput;
+        const start = typeof ta.selectionStart === 'number' ? ta.selectionStart : ta.value.length;
+        const end = typeof ta.selectionEnd === 'number' ? ta.selectionEnd : ta.value.length;
+        ta.value = ta.value.slice(0, start) + token + ta.value.slice(end);
+        const nextPos = start + token.length;
+        ta.focus();
+        try { ta.setSelectionRange(nextPos, nextPos); } catch (_) {}
+        mutateState(s => {
+          s.settings.captionTemplate = ta.value;
+        }, { save: true });
+        showToast(`បានបញ្ចូល ${token}`, 'info', 1600);
+      });
+    });
+
+    // Date Mode Selector (schedule | today | custom) — immediately syncs date chips + caption date lines!
+    if (DOM.captionDateModeSelect) {
+      DOM.captionDateModeSelect.addEventListener('change', (e) => {
+        const mode = e.currentTarget.value;
+        let syncedCount = 0;
+        mutateState(s => {
+          s.settings.captionDateMode = mode;
+          s.settings.captionDateModeVersion = 2;
+          if (mode === 'custom' && !s.settings.captionCustomDate && DOM.captionCustomDateInput && DOM.captionCustomDateInput.value) {
+            s.settings.captionCustomDate = DOM.captionCustomDateInput.value;
+          }
+          s.posts.forEach(p => {
+            if (syncPostAutoDate(p)) syncedCount++;
+          });
+        }, { renderPosts: true, renderPreview: true });
+        syncCaptionTemplateUI();
+        if (syncedCount > 0) {
+          showToast(`📅 បានអាប់ដេតកាលបរិច្ឆេទលើ ${syncedCount} Posts ដោយស្វ័យប្រវត្តិ!`, 'success', 2600);
+        }
+      });
+    }
+
+    // Custom Date Input — immediately syncs date chips + caption date lines!
+    if (DOM.captionCustomDateInput) {
+      DOM.captionCustomDateInput.addEventListener('change', (e) => {
+        const ymd = e.currentTarget.value;
+        let syncedCount = 0;
+        mutateState(s => {
+          s.settings.captionCustomDate = ymd;
+          if ((s.settings.captionDateMode || 'schedule') === 'custom') {
+            s.posts.forEach(p => {
+              if (syncPostAutoDate(p)) syncedCount++;
+            });
+          }
+        }, { renderPosts: true, renderPreview: true });
+        refreshKhmerDatePreview();
+        if (syncedCount > 0) {
+          showToast(`📅 បានប្តូរកាលបរិច្ឆេទលើ ${syncedCount} Posts រួចរាល់!`, 'success', 2400);
+        }
+      });
+    }
+
+    // Donor Scope Selector (per_post | batch_all)
+    if (DOM.captionDonorScopeSelect) {
+      DOM.captionDonorScopeSelect.addEventListener('change', (e) => {
+        const scope = e.currentTarget.value;
+        mutateState(s => {
+          s.settings.captionDonorScope = scope;
+        }, { save: true });
+        showToast(
+          scope === 'batch_all'
+            ? '📋 រួមឈ្មោះទាំងអស់ក្នុង ១ Post — ចុច "ដាក់ Caption លើ Posts ទាំងអស់" ដើម្បីអនុវត្ត'
+            : '👤 ១ រូប = ឈ្មោះក្នុងរូបនោះ — ចុច "ដាក់ Caption លើ Posts ទាំងអស់" ដើម្បីអនុវត្ត',
+          'info',
+          3000
+        );
+      });
+    }
+
+    // Excel Column Mapping Overrides (Name & Money) — live re-applies to Poster Posts!
+    const handleColMapChange = () => {
+      const nameCol = DOM.captionNameColSelect ? DOM.captionNameColSelect.value : '';
+      const amountCol = DOM.captionAmountColSelect ? DOM.captionAmountColSelect.value : '';
+      let updated = 0;
+      mutateState(s => {
+        s.settings.captionNameCol = nameCol;
+        s.settings.captionAmountCol = amountCol;
+        const posterPosts = s.posts.filter(p => p.posterMeta && p.status !== 'published');
+        updated = applyTemplateToTargetPosts(posterPosts);
+      }, { renderPosts: true, renderPreview: true });
+      syncCaptionColMapUI();
+      if (updated > 0) {
+        showToast(`✅ បានកែតម្រូវ Column និងអាប់ដេត Caption លើ ${updated} Posts!`, 'success', 2600);
+      }
+    };
+    if (DOM.captionNameColSelect) DOM.captionNameColSelect.addEventListener('change', handleColMapChange);
+    if (DOM.captionAmountColSelect) DOM.captionAmountColSelect.addEventListener('change', handleColMapChange);
 
     // Hashtags Pill click
     document.querySelectorAll('.hashtag-pill').forEach(pill => {
@@ -2111,6 +3070,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!tag) return;
         const cur = DOM.globalCaptionInput.value;
         DOM.globalCaptionInput.value = cur ? `${cur.trimEnd()} ${tag}` : tag;
+        mutateState(s => { s.settings.captionTemplate = DOM.globalCaptionInput.value; }, { save: true });
         DOM.globalCaptionInput.focus();
         showToast(`បានបន្ថែម Hashtag ${tag}`, 'info', 1800);
       });
@@ -2472,6 +3432,7 @@ document.addEventListener('DOMContentLoaded', () => {
           return;
         }
         DOM.globalCaptionInput.value = text;
+        mutateState(s => { s.settings.captionTemplate = text; }, { save: true });
         DOM.aiCaptionModal.classList.remove('active');
         logMessage('បានដាក់ AI Caption ចូលក្នុង Global Caption Input', 'success');
         showToast('បានដាក់ AI Caption ចូល Global Input រួចរាល់!', 'success');
@@ -2488,13 +3449,12 @@ document.addEventListener('DOMContentLoaded', () => {
         if (state.posts.length === 0) {
           showToast('មិនទាន់មាន Post ទេ! បានដាក់ Caption ចូល Global Input ជំនួសវិញ។', 'warning');
           DOM.globalCaptionInput.value = text;
+          mutateState(s => { s.settings.captionTemplate = text; }, { save: true });
           DOM.aiCaptionModal.classList.remove('active');
           return;
         }
         mutateState(s => {
-          s.posts.forEach((post, idx) => {
-            post.caption = text.replace(/\{index\}/g, idx + 1);
-          });
+          applyTemplateToTargetPosts(s.posts, text);
         }, { renderPosts: true, renderPreview: true });
         DOM.aiCaptionModal.classList.remove('active');
         logMessage(`បានដាក់ AI Caption លើ Posts ទាំង ${state.posts.length} ដោយជោគជ័យ!`, 'success');
@@ -3359,16 +4319,192 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   };
 
+  // ==========================================================================
+  // 📥 Poster Bridge — receive rendered posters from Bulk Poster Generator
+  // (cross-tab window.postMessage, images only → 1 poster = 1 Post)
+  // ==========================================================================
+  const POSTER_BRIDGE_ORIGINS = new Set([
+    'https://bulk-poster.vercel.app',
+    'http://localhost:8090',
+    'http://127.0.0.1:8090'
+  ]);
+  const POSTER_BRIDGE_MAX_DIM = 2048;            // Facebook recommended max side
+  const POSTER_BRIDGE_MAX_IMAGES = 300;
+  const POSTER_BRIDGE_MAX_BYTES = 25 * 1024 * 1024;
+  const posterBridgeSessions = new Map();
+  let persistRestorePromise = Promise.resolve();
+
+  const posterBlobToJpegDataUrl = async (blob) => {
+    let source = null;
+    let w = 0;
+    let h = 0;
+    let cleanup = () => {};
+    if (window.createImageBitmap) {
+      source = await createImageBitmap(blob);
+      w = source.width;
+      h = source.height;
+      cleanup = () => { if (typeof source.close === 'function') source.close(); };
+    } else {
+      const objUrl = URL.createObjectURL(blob);
+      cleanup = () => URL.revokeObjectURL(objUrl);
+      source = await new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('decode_failed'));
+        img.src = objUrl;
+      });
+      w = source.naturalWidth;
+      h = source.naturalHeight;
+    }
+    try {
+      if (!w || !h) throw new Error('decode_failed');
+      const scale = Math.min(1, POSTER_BRIDGE_MAX_DIM / Math.max(w, h));
+      const cw = Math.max(1, Math.round(w * scale));
+      const ch = Math.max(1, Math.round(h * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = cw;
+      canvas.height = ch;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, cw, ch);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(source, 0, 0, cw, ch);
+      return canvas.toDataURL('image/jpeg', 0.9);
+    } finally {
+      cleanup();
+    }
+  };
+
+  const replyToPoster = (event, payload) => {
+    try {
+      event.source.postMessage({ bpgBridge: 1, ...payload }, event.origin);
+    } catch (err) {
+      console.warn('[PosterBridge] reply failed:', err);
+    }
+  };
+
+  const finalizePosterBridgeSession = (sessionId) => {
+    const session = posterBridgeSessions.get(sessionId);
+    posterBridgeSessions.delete(sessionId);
+    const items = session ? session.items.filter(Boolean) : [];
+    if (items.length === 0) return 0;
+
+    const autoSplit = !!(DOM.autoSplitCheckbox && DOM.autoSplitCheckbox.checked);
+    const newPosts = items.map(item => createPostObject(item.dataUrl, [], '', null, {
+      fields: item.fields || {},
+      headers: (session.headers && session.headers.length > 0) ? session.headers : Object.keys(item.fields || {}),
+      nameHeader: item.nameHeader || session.nameHeader || '',
+      sourceFileName: item.name || '',
+      batchSessionId: sessionId
+    }));
+
+    mutateState((st) => {
+      newPosts.forEach(p => st.posts.push(p));
+    }, { save: false });
+    if (autoSplit) calculateAutoSchedules();
+
+    let appliedCaptions = 0;
+    if (state.settings.captionAutoApply !== false) {
+      appliedCaptions = applyTemplateToTargetPosts(newPosts);
+    }
+
+    mutateState(null, { renderPosts: true, renderPreview: true, previewPostId: newPosts[newPosts.length - 1].id });
+    syncCaptionTemplateUI();
+
+    const captionNote = appliedCaptions > 0 ? ' + ដាក់ទម្រង់ថ្លែងអំណរគុណ & កាលបរិច្ឆេទ Auto រួចរាល់' : '';
+    logMessage(`✅ បានទទួល Poster ${items.length} សន្លឹកពី Bulk Poster ➜ បង្កើត ${items.length} Posts${captionNote}!`, 'success');
+    showToast(`📥 បានទទួល Poster ${items.length} សន្លឹក ➜ បង្កើត ${items.length} Posts${captionNote}!`, 'success', 4800);
+    return items.length;
+  };
+
+  const handlePosterBridgeMessage = async (event) => {
+    if (!POSTER_BRIDGE_ORIGINS.has(event.origin)) return;
+    const d = event.data;
+    if (!d || d.bpgBridge !== 1 || typeof d.type !== 'string' || !event.source) return;
+    const sessionId = d.sessionId ? String(d.sessionId).slice(0, 64) : '';
+
+    switch (d.type) {
+      case 'PING':
+        replyToPoster(event, { type: 'READY' });
+        break;
+
+      case 'BATCH_START': {
+        const total = Math.min(parseInt(d.total, 10) || 0, POSTER_BRIDGE_MAX_IMAGES);
+        if (!sessionId || total <= 0) return;
+        const headers = Array.isArray(d.headers)
+          ? d.headers.slice(0, 40).map(h => String(h || '').trim().slice(0, 120)).filter(Boolean)
+          : [];
+        const nameHeader = d.nameHeader ? String(d.nameHeader).trim().slice(0, 120) : '';
+        posterBridgeSessions.set(sessionId, { total, headers, nameHeader, items: new Array(total) });
+        logMessage(`📥 កំពុងទទួល Poster ${total} សន្លឹកពី Bulk Poster Generator...`, 'info');
+        showToast(`📥 កំពុងទទួល Poster ${total} សន្លឹក...`, 'info');
+        break;
+      }
+
+      case 'IMAGE': {
+        const session = posterBridgeSessions.get(sessionId);
+        const index = Number(d.index);
+        if (!session || !Number.isInteger(index) || index < 0 || index >= session.total) {
+          replyToPoster(event, { type: 'ACK', sessionId, index: d.index, ok: false, error: 'invalid_session' });
+          return;
+        }
+        const blob = d.blob;
+        if (!(blob instanceof Blob) || !String(blob.type).startsWith('image/') || blob.size > POSTER_BRIDGE_MAX_BYTES) {
+          replyToPoster(event, { type: 'ACK', sessionId, index, ok: false, error: 'invalid_image' });
+          return;
+        }
+        try {
+          const dataUrl = await posterBlobToJpegDataUrl(blob);
+          session.items[index] = {
+            dataUrl,
+            name: d.name ? String(d.name).slice(0, 200) : '',
+            fields: sanitizeBridgeFields(d.fields),
+            nameHeader: d.nameHeader ? String(d.nameHeader).trim().slice(0, 120) : session.nameHeader
+          };
+          replyToPoster(event, { type: 'ACK', sessionId, index, ok: true });
+        } catch (err) {
+          console.warn('[PosterBridge] decode failed:', err);
+          replyToPoster(event, { type: 'ACK', sessionId, index, ok: false, error: 'decode_failed' });
+        }
+        break;
+      }
+
+      case 'BATCH_END': {
+        await persistRestorePromise; // never let an IDB restore overwrite freshly received posters
+        const added = finalizePosterBridgeSession(sessionId);
+        replyToPoster(event, { type: 'DONE', sessionId, added });
+        break;
+      }
+
+      case 'BATCH_ABORT':
+        if (posterBridgeSessions.delete(sessionId)) {
+          logMessage('⚠️ ការបាញ់ Poster ពី Bulk Poster ត្រូវបានបោះបង់ (មិនបានបន្ថែម Post ណាមួយទេ)', 'warning');
+        }
+        break;
+
+      default:
+        break;
+    }
+  };
+
+  const setupPosterBridge = () => {
+    window.addEventListener('message', handlePosterBridgeMessage);
+  };
+
   // App Initialization
   const init = () => {
     initDefaultTime();
     const hasSavedState = loadStateFromLocalStorage();
+    syncCaptionTemplateUI();
     renderDestinations();
     renderPosts();
     renderFBPreview();
     setupEventListeners();
     setupFBLoginButtons();
+    setupPosterBridge();
     refreshIcons();
+    persistRestorePromise = restoreFromIdbBackupIfNewer();
     if (hasSavedState) {
       logMessage(`FB AutoPoster Pro App Initialized. Loaded ${state.posts.length} saved posts from local session.`, 'success');
     } else {

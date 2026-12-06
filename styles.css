@@ -2247,6 +2247,279 @@ body.light-theme #cloudUnlockModal .cloud-unlock-status.is-ok { color: #047857; 
   border-bottom: 1px dashed var(--border-color);
 }
 
+/* Thank-You Auto Caption & Khmer Lunar Date Panel (Strictly Scoped) */
+#thankYouCaptionBox .ty-hidden {
+  display: none !important;
+}
+
+#thankYouCaptionBox .ty-reset-btn {
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fbbf24;
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-family: inherit;
+  font-size: 0.68rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: var(--transition);
+  white-space: nowrap;
+}
+
+#thankYouCaptionBox .ty-reset-btn:hover {
+  background: rgba(245, 158, 11, 0.25);
+  border-color: rgba(245, 158, 11, 0.6);
+}
+
+body.light-theme #thankYouCaptionBox .ty-reset-btn {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.12);
+}
+
+#thankYouCaptionBox .ty-auto-row {
+  margin-bottom: 8px;
+}
+
+#thankYouCaptionBox .ty-template-textarea {
+  font-size: 0.76rem;
+  line-height: 1.5;
+  min-height: 138px;
+  resize: vertical;
+  white-space: pre-wrap;
+}
+
+#thankYouCaptionBox .ty-tag-row {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+#thankYouCaptionBox .ty-tag-pill {
+  background: rgba(59, 130, 246, 0.12);
+  border: 1px solid rgba(59, 130, 246, 0.32);
+  color: #93c5fd;
+  padding: 2px 7px;
+  border-radius: 99px;
+  font-family: inherit;
+  font-size: 0.66rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+#thankYouCaptionBox .ty-tag-pill:hover {
+  background: rgba(59, 130, 246, 0.24);
+  border-color: rgba(96, 165, 250, 0.65);
+}
+
+body.light-theme #thankYouCaptionBox .ty-tag-pill {
+  color: #1d4ed8;
+  background: rgba(59, 130, 246, 0.1);
+}
+
+#thankYouCaptionBox .ty-options-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 9px;
+  margin-bottom: 9px;
+  border-radius: 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+}
+
+#thankYouCaptionBox .ty-option-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+#thankYouCaptionBox .ty-option-row label,
+#thankYouCaptionBox .ty-col-grid label {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+#thankYouCaptionBox .ty-mini-select {
+  padding: 5px 8px;
+  font-size: 0.74rem;
+  min-height: 30px;
+}
+
+#thankYouCaptionBox .ty-date-preview {
+  font-size: 0.7rem;
+  line-height: 1.45;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  color: #6ee7b7;
+  word-break: break-word;
+}
+
+body.light-theme #thankYouCaptionBox .ty-date-preview {
+  color: #047857;
+  background: rgba(16, 185, 129, 0.08);
+}
+
+#thankYouCaptionBox .ty-col-map {
+  padding-top: 6px;
+  border-top: 1px dashed var(--border-color);
+}
+
+#thankYouCaptionBox .ty-col-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+/* Donor Info Chip inside Post Card Header (Scoped to #postsContainer) */
+#postsContainer .post-donor-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 260px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-size: 0.69rem;
+  font-weight: 600;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fcd34d;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body.light-theme #postsContainer .post-donor-chip {
+  color: #92400e;
+  background: rgba(245, 158, 11, 0.14);
+}
+
+/* 1-Click Bulk Extra Media Controls (Strictly Scoped) */
+#workspaceToolbar .fb-bulk-extra-media-btn {
+  border-color: rgba(56, 189, 248, 0.4);
+  color: #7dd3fc;
+  background: rgba(14, 165, 233, 0.12);
+}
+
+#workspaceToolbar .fb-bulk-extra-media-btn:hover {
+  background: rgba(14, 165, 233, 0.24);
+  border-color: rgba(56, 189, 248, 0.72);
+  color: #e0f2fe;
+}
+
+body.light-theme #workspaceToolbar .fb-bulk-extra-media-btn {
+  color: #0369a1;
+  background: rgba(14, 165, 233, 0.1);
+  border-color: rgba(2, 132, 199, 0.35);
+}
+
+body.light-theme #workspaceToolbar .fb-bulk-extra-media-btn:hover {
+  background: rgba(14, 165, 233, 0.2);
+  color: #0c4a6e;
+}
+
+#postsContainer .btn-sync-extra-media {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  background: rgba(14, 165, 233, 0.14);
+  color: #7dd3fc;
+  font-family: inherit;
+  font-size: 0.69rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: var(--transition);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#postsContainer .btn-sync-extra-media i {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+#postsContainer .btn-sync-extra-media:hover {
+  background: rgba(14, 165, 233, 0.28);
+  border-color: rgba(56, 189, 248, 0.8);
+  color: #ffffff;
+}
+
+body.light-theme #postsContainer .btn-sync-extra-media {
+  color: #0369a1;
+  background: rgba(14, 165, 233, 0.1);
+  border-color: rgba(2, 132, 199, 0.38);
+}
+
+body.light-theme #postsContainer .btn-sync-extra-media:hover {
+  background: rgba(14, 165, 233, 0.22);
+  color: #0c4a6e;
+}
+
+/* Dual Date Chips on Post Card Header: (DD/MM/YYYY) + Khmer Lunar/Solar (Strictly Scoped) */
+#postsContainer .post-number {
+  flex-wrap: wrap;
+  row-gap: 5px;
+  min-width: 0;
+}
+
+#postsContainer .post-card-header .status-badge {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+#postsContainer .post-date-solar-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 99px;
+  font-size: 0.69rem;
+  font-weight: 700;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  color: #7dd3fc;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+#postsContainer .post-date-lunar-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-size: 0.69rem;
+  font-weight: 600;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.36);
+  color: #6ee7b7;
+  white-space: nowrap;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body.light-theme #postsContainer .post-date-solar-chip {
+  color: #0369a1;
+  background: rgba(14, 165, 233, 0.12);
+  border-color: rgba(2, 132, 199, 0.34);
+}
+
+body.light-theme #postsContainer .post-date-lunar-chip {
+  color: #047857;
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(5, 150, 105, 0.34);
+}
+
 /* Responsive Adjustments */
 @media (max-width: 1220px) {
   .app-body {
