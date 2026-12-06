@@ -75,4 +75,4 @@
 * **គោលការណ៍ Rolling Snapshot**: ផ្នែកនេះត្រូវតែប្រើប្រព័ន្ធ **In-Place Overwrite** រក្សាត្រឹមតែ ៣-៤ បន្ទាត់សង្ខេបចុងក្រោយ (ហាម append logs នាំឱ្យឯកសាររីកធំ)។
 * **កាលបរិច្ឆេទ**: 2026-12-06
 * **គម្រោង**: FB AutoPoster Pro (`bulk-post`)
-* **ការងារកំពុងបន្ត**: បានដំឡើងប្រព័ន្ធ Private Cloud PIN Unlock (`/api/unlock.js` Serverless Node.js + Studio Unlock Modal/Banner + Custom Metrics + Cache-Buster `?v=20261206c`; 5/5 API Tests, 63/63 Buttons Wired, 12/12 E2E Tests Passed) និង Push ឡើង GitHub/Vercel រួចរាល់ — រង់ចាំបងបន្ថែម `STUDIO_UNLOCK_PIN` & `FB_LONG_LIVED_TOKEN` ក្នុង Vercel Environment Variables!
+* **ការងារកំពុងបន្ត**: បានលុបទិន្នន័យ Demo, ប៊ូតុង Demo, រូបភាពគំរូ Unsplash, Pages ក្លែងក្លាយ និង Simulation Mode ចេញទាំងអស់ឱ្យក្លាយជា Production Real Facebook API ១០០% + Private Cloud PIN Unlock Live លើ Vercel (`configured: true`, 61/61 Buttons Wired, 5/5 API + 12/12 E2E Tests Passed, `?v=20261206d`)!

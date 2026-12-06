@@ -2232,6 +2232,21 @@ body.light-theme #cloudUnlockModal .cloud-unlock-status.is-err { color: #b91c1c;
 body.light-theme #cloudUnlockModal .cloud-unlock-status.is-warn { color: #b45309; }
 body.light-theme #cloudUnlockModal .cloud-unlock-status.is-ok { color: #047857; }
 
+/* Empty Facebook Feed Preview Media Placeholder (Scoped) */
+#fbPreviewPhotoGrid .fb-preview-empty-media {
+  min-height: 155px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--bg-input);
+  color: var(--text-subtle);
+  font-size: 0.76rem;
+  border-top: 1px dashed var(--border-color);
+  border-bottom: 1px dashed var(--border-color);
+}
+
 /* Responsive Adjustments */
 @media (max-width: 1220px) {
   .app-body {
