@@ -32,7 +32,15 @@ document.addEventListener('DOMContentLoaded', () => {
       captionDonorScope: 'per_post',  // 'per_post' | 'batch_all'
       captionNameCol: '',             // '' = auto
       captionAmountCol: '',           // '' = auto | '__none__' = hide money
-      scheduleInterval: '30'
+      scheduleInterval: '30',
+      scheduleMode: 'smart',          // 'smart' | 'interval'
+      smartPostsPerDay: 3,
+      smartStartDate: '',             // 'YYYY-MM-DD'
+      smartWindowStart: '07:30',
+      smartWindowEnd: '20:30',
+      smartDeadlineDate: '',
+      smartGapFillFb: true,
+      albumGroupSize: 4
     },
     savedPages: [],
     activeFilter: 'all',
@@ -74,6 +82,18 @@ document.addEventListener('DOMContentLoaded', () => {
     autoSplitCheckbox: document.getElementById('autoSplitCheckbox'),
     scheduleStartTime: document.getElementById('scheduleStartTime'),
     scheduleInterval: document.getElementById('scheduleInterval'),
+    btnScheduleModeSmart: document.getElementById('btnScheduleModeSmart'),
+    btnScheduleModeInterval: document.getElementById('btnScheduleModeInterval'),
+    smartSchedulePanel: document.getElementById('smartSchedulePanel'),
+    classicIntervalPanel: document.getElementById('classicIntervalPanel'),
+    smartPostsPerDay: document.getElementById('smartPostsPerDay'),
+    smartStartDate: document.getElementById('smartStartDate'),
+    smartWindowStart: document.getElementById('smartWindowStart'),
+    smartWindowEnd: document.getElementById('smartWindowEnd'),
+    smartDeadlineDate: document.getElementById('smartDeadlineDate'),
+    smartSpamBadge: document.getElementById('smartSpamBadge'),
+    smartGapFillFbCheckbox: document.getElementById('smartGapFillFbCheckbox'),
+    smartFbSyncNote: document.getElementById('smartFbSyncNote'),
     btnApplyAutoSchedule: document.getElementById('btnApplyAutoSchedule'),
     btnPushAllNativeSchedule: document.getElementById('btnPushAllNativeSchedule'),
     targetDestinationsList: document.getElementById('targetDestinationsList'),
@@ -110,6 +130,9 @@ document.addEventListener('DOMContentLoaded', () => {
     postSearchInput: document.getElementById('postSearchInput'),
     postSortSelect: document.getElementById('postSortSelect'),
     btnDeleteSelected: document.getElementById('btnDeleteSelected'),
+    albumGroupSizeSelect: document.getElementById('albumGroupSizeSelect'),
+    btnMergeAlbumPosts: document.getElementById('btnMergeAlbumPosts'),
+    btnSplitAlbumPosts: document.getElementById('btnSplitAlbumPosts'),
     btnAddExtraMediaBulk: document.getElementById('btnAddExtraMediaBulk'),
     btnDraftSelected: document.getElementById('btnDraftSelected'),
     btnScheduleSelected: document.getElementById('btnScheduleSelected'),
@@ -581,6 +604,7 @@ document.addEventListener('DOMContentLoaded', () => {
         renderPosts();
         renderFBPreview();
         syncCaptionTemplateUI();
+        syncSmartScheduleUI();
         refreshIcons();
         logMessage(`💾 បានស្តារ ${state.posts.length} Posts ពី IndexedDB Backup ដោយជោគជ័យ!`, 'success');
       }
@@ -649,6 +673,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         renderSavedPages();
         syncCaptionTemplateUI();
+        syncSmartScheduleUI();
       }
   };
 
@@ -684,11 +709,22 @@ document.addEventListener('DOMContentLoaded', () => {
       const span = btn.querySelector('span');
       if (span) span.textContent = selectedCount > 0 ? `${baseLabel} (${selectedCount})` : baseLabel;
     };
+    syncBulkBtnLabel(DOM.btnMergeAlbumPosts, 'បង្រួម Album');
     syncBulkBtnLabel(DOM.btnAddExtraMediaBulk, '+ រូបទី២,៣');
     syncBulkBtnLabel(DOM.btnDeleteSelected, 'លុប');
     syncBulkBtnLabel(DOM.btnDraftSelected, 'ផ្ញើ FB Draft');
     syncBulkBtnLabel(DOM.btnScheduleSelected, 'ផ្ញើ FB Schedule');
     syncBulkBtnLabel(DOM.btnPublishSelected, 'ផុស Public ភ្លាមៗ');
+
+    // Toggle "↩️ បំបែកវិញ" button visibility when merged album posts exist
+    if (DOM.btnSplitAlbumPosts) {
+      const hasMergedAlbums = state.posts.some(p =>
+        p && p.status !== 'published' && Array.isArray(p.mergedAlbumItems) && p.mergedAlbumItems.length > 1
+      );
+      DOM.btnSplitAlbumPosts.classList.toggle('fb-tb-hidden', !hasMergedAlbums);
+    }
+
+    updateSmartSpamBadge();
 
     // Auto save state
     saveStateToLocalStorage();
@@ -901,8 +937,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const headerSet = new Set();
     const fieldsList = [];
     let preferredNameHeader = '';
-    (postsList || []).forEach(p => {
-      const meta = p && p.posterMeta;
+    const ingestMeta = (meta) => {
       if (!meta) return;
       if (!preferredNameHeader && meta.nameHeader) preferredNameHeader = meta.nameHeader;
       if (Array.isArray(meta.headers)) {
@@ -912,7 +947,11 @@ document.addEventListener('DOMContentLoaded', () => {
         Object.keys(meta.fields).forEach(k => { if (k) headerSet.add(String(k)); });
         fieldsList.push(meta.fields);
       }
-    });
+      if (Array.isArray(meta.mergedDonors)) {
+        meta.mergedDonors.forEach(child => ingestMeta(child));
+      }
+    };
+    (postsList || []).forEach(p => ingestMeta(p && p.posterMeta));
     return { headers: Array.from(headerSet), fieldsList, preferredNameHeader };
   };
 
@@ -973,9 +1012,26 @@ document.addEventListener('DOMContentLoaded', () => {
     return clean;
   };
 
-  const extractDonorFromPost = (post, batchContext = null) => {
-    const meta = post && post.posterMeta;
-    if (!meta) return { name: '', amount: '', lines: [] };
+  const extractDonorFromMetaObj = (meta, batchContext = null) => {
+    if (!meta) return { name: '', amount: '', lines: [], donorCount: 0, firstName: '' };
+
+    // Merged Album Post: combine every donor inside the album cleanly!
+    if (Array.isArray(meta.mergedDonors) && meta.mergedDonors.length > 0) {
+      const children = meta.mergedDonors
+        .map(child => extractDonorFromMetaObj(child, batchContext))
+        .filter(c => c.lines.length > 0 || c.name);
+      if (children.length === 0) return { name: '', amount: '', lines: [], donorCount: 0, firstName: '' };
+      const lines = children.flatMap(c => c.lines);
+      const names = children.map(c => c.name).filter(Boolean);
+      const amounts = children.map(c => c.amount).filter(Boolean);
+      return {
+        name: names.length > 1 ? names.map(n => `-${n}`).join('\n') : (names[0] || ''),
+        amount: amounts.join(', '),
+        lines,
+        donorCount: names.length,
+        firstName: names[0] || ''
+      };
+    }
 
     const fields = meta.fields && typeof meta.fields === 'object' ? meta.fields : {};
     const postHeaders = Array.isArray(meta.headers) && meta.headers.length > 0
@@ -1005,7 +1061,7 @@ document.addEventListener('DOMContentLoaded', () => {
       .filter(Boolean);
 
     if (nameLines.length === 0) {
-      return { name: '', amount: amountLines[0] || '', lines: [] };
+      return { name: '', amount: amountLines[0] || '', lines: [], donorCount: 0, firstName: '' };
     }
 
     const lines = nameLines.map((line, i) => {
@@ -1018,11 +1074,18 @@ document.addEventListener('DOMContentLoaded', () => {
       return amt ? `-${line} ${amt}` : `-${line}`;
     });
 
+    const joinedName = nameLines.join(' ');
     return {
-      name: nameLines.join(' '),
+      name: joinedName,
       amount: amountLines.join(', '),
-      lines
+      lines,
+      donorCount: nameLines.length,
+      firstName: nameLines[0] || joinedName
     };
+  };
+
+  const extractDonorFromPost = (post, batchContext = null) => {
+    return extractDonorFromMetaObj(post && post.posterMeta, batchContext);
   };
 
   const formatDonorsForPost = (post, allPosts = state.posts, batchContext = null) => {
@@ -1391,10 +1454,540 @@ document.addEventListener('DOMContentLoaded', () => {
     };
   };
 
-  // Auto-Calculate Schedules across Posts (auto-bumps stale start times so FB >= 10 mins always passes!)
-  const calculateAutoSchedules = () => {
+  // ==========================================================================
+  // 📦 1-Click Album Pack (Merge 2–5 Posters ➜ 1 Album Post) & Lossless Split
+  // ==========================================================================
+  const mergePostsIntoAlbums = () => {
+    const groupSize = Math.max(2, Math.min(10, parseInt(DOM.albumGroupSizeSelect ? DOM.albumGroupSizeSelect.value : state.settings.albumGroupSize, 10) || 4));
+    const isMergeable = (p) => p && p.status !== 'published' && p.status !== 'fb_scheduled' && p.status !== 'fb_draft';
+    const hasSelected = state.posts.some(p => p.selected);
+    const targets = hasSelected
+      ? state.posts.filter(p => p.selected && isMergeable(p))
+      : state.posts.filter(isMergeable);
+
+    // Flatten any previously merged albums inside targets so user can freely repack (e.g. 4/post -> 3/post)
+    const unitPosts = [];
+    targets.forEach(p => {
+      if (Array.isArray(p.mergedAlbumItems) && p.mergedAlbumItems.length > 0) {
+        p.mergedAlbumItems.forEach(item => unitPosts.push(item));
+      } else {
+        unitPosts.push({
+          images: Array.isArray(p.images) ? [...p.images] : [],
+          posterMeta: p.posterMeta ? JSON.parse(JSON.stringify(p.posterMeta)) : null,
+          caption: p.caption || '',
+          scheduledTime: p.scheduledTime || null,
+          status: p.status || 'draft'
+        });
+      }
+    });
+
+    if (unitPosts.length < 2) {
+      showToast('ត្រូវការយ៉ាងតិច ២ Posts (មិនទាន់ Publish/FB Schedule) ដើម្បីបង្រួមជា Album!', 'warning', 3400);
+      return;
+    }
+
+    const templateText = ((DOM.globalCaptionInput ? DOM.globalCaptionInput.value : state.settings.captionTemplate) || '').trim();
+    const tplHasDonorVar = /\{(?:donors|name)\}/i.test(templateText);
+    const batchCtx = collectPosterHeadersAndSamples(state.posts);
+
+    const targetIdSet = new Set(targets.map(p => p.id));
+    const firstTargetIdx = state.posts.findIndex(p => targetIdSet.has(p.id));
+    const mergedAlbums = [];
+
+    for (let i = 0; i < unitPosts.length; i += groupSize) {
+      const chunk = unitPosts.slice(i, i + groupSize);
+
+      // Put every donor's primary certificate FIRST, then unique shared extra banners at the end (no duplicate banners!)
+      const primaryImgs = [];
+      const extraImgs = [];
+      chunk.forEach(u => {
+        const imgs = Array.isArray(u.images) ? u.images : [];
+        if (imgs[0] && !primaryImgs.includes(imgs[0])) primaryImgs.push(imgs[0]);
+        imgs.slice(1).forEach(extra => {
+          if (extra && !primaryImgs.includes(extra) && !extraImgs.includes(extra)) extraImgs.push(extra);
+        });
+      });
+      const combinedImages = [...primaryImgs, ...extraImgs].slice(0, MAX_IMAGES_PER_POST);
+
+      const mergedDonors = chunk
+        .map(u => u.posterMeta)
+        .filter(Boolean);
+      const mergedMeta = mergedDonors.length > 0
+        ? {
+            mergedDonors,
+            headers: batchCtx.headers,
+            nameHeader: batchCtx.preferredNameHeader || ''
+          }
+        : null;
+
+      const albumPost = createPostObject(
+        combinedImages[0] || null,
+        combinedImages.slice(1),
+        '',
+        chunk[0].scheduledTime || null,
+        mergedMeta
+      );
+      albumPost.mergedAlbumItems = chunk.map(u => JSON.parse(JSON.stringify(u)));
+      albumPost.status = chunk[0].status === 'scheduled' ? 'scheduled' : 'draft';
+
+      if (templateText && (tplHasDonorVar || mergedDonors.length > 0)) {
+        const rendered = renderCaptionFromTemplate(templateText, albumPost, mergedAlbums.length, state.posts, batchCtx);
+        albumPost.caption = rendered.text;
+        albumPost.lastAutoDates = rendered.dates;
+        albumPost.hasAutoDatePlaceholder = rendered.hasDatePlaceholder;
+      } else {
+        const uniqueCaps = Array.from(new Set(chunk.map(u => String(u.caption || '').trim()).filter(Boolean)));
+        albumPost.caption = uniqueCaps.join('\n\n') || albumPost.caption;
+      }
+
+      mergedAlbums.push(albumPost);
+    }
+
+    mutateState(s => {
+      s.settings.albumGroupSize = groupSize;
+      const remaining = [];
+      let inserted = false;
+      s.posts.forEach((p, idx) => {
+        if (idx === firstTargetIdx && !inserted) {
+          remaining.push(...mergedAlbums);
+          inserted = true;
+        }
+        if (!targetIdSet.has(p.id)) {
+          remaining.push(p);
+        }
+      });
+      if (!inserted) remaining.push(...mergedAlbums);
+      s.posts = remaining;
+    }, { renderPosts: true, renderPreview: true, previewPostId: mergedAlbums[0].id });
+
+    syncCaptionColMapUI();
+    const khNum = (n) => (window.KhmerLunar && typeof window.KhmerLunar.toKhmerNum === 'function') ? window.KhmerLunar.toKhmerNum(n) : String(n);
+    const msg = `📦 បានបង្រួម ${unitPosts.length} Posters ➜ ${mergedAlbums.length} Album Posts (${khNum(groupSize)} រូប/Post) — ការពារ Spam Page & រួមឈ្មោះស្វ័យប្រវត្តិ!`;
+    logMessage(msg, 'success');
+    showToast(msg, 'success', 4600);
+  };
+
+  const splitMergedAlbumPosts = () => {
+    const isSplittable = (p) => p && p.status !== 'published' && p.status !== 'fb_scheduled' && p.status !== 'fb_draft' && Array.isArray(p.mergedAlbumItems) && p.mergedAlbumItems.length > 1;
+    const hasSelectedSplittable = state.posts.some(p => p.selected && isSplittable(p));
+    const targets = hasSelectedSplittable
+      ? state.posts.filter(p => p.selected && isSplittable(p))
+      : state.posts.filter(isSplittable);
+
+    if (targets.length === 0) {
+      showToast('មិនមាន Album Post ដែលអាចបំបែកវិញបានទេ!', 'info');
+      return;
+    }
+
+    const targetIds = new Set(targets.map(p => p.id));
+    let restoredCount = 0;
+
+    mutateState(s => {
+      const nextPosts = [];
+      s.posts.forEach(p => {
+        if (!targetIds.has(p.id)) {
+          nextPosts.push(p);
+          return;
+        }
+        p.mergedAlbumItems.forEach(item => {
+          const imgs = Array.isArray(item.images) ? item.images : [];
+          const restored = createPostObject(
+            imgs[0] || null,
+            imgs.slice(1),
+            item.caption || '',
+            item.scheduledTime || p.scheduledTime || null,
+            item.posterMeta ? JSON.parse(JSON.stringify(item.posterMeta)) : null
+          );
+          restored.status = item.status === 'scheduled' ? 'scheduled' : 'draft';
+          nextPosts.push(restored);
+          restoredCount++;
+        });
+      });
+      s.posts = nextPosts;
+    }, { renderPosts: true, renderPreview: true });
+
+    syncCaptionColMapUI();
+    const msg = `↩️ បានបំបែក ${targets.length} Album Posts ត្រឡប់ជា ${restoredCount} Posts ដាច់ដោយឡែកវិញរួចរាល់!`;
+    logMessage(msg, 'info');
+    showToast(msg, 'success', 3600);
+  };
+
+  // ==========================================================================
+  // 🧠 Smart Auto-Schedule Engine (Daily Quota + Active Window + FB Gap-Fill)
+  // ==========================================================================
+  const formatLocalYMD = (date) => {
+    const d = date instanceof Date ? date : new Date(date);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+
+  const formatLocalIsoDatetime = (date) => {
+    const d = date instanceof Date ? date : new Date(date);
+    return new Date(d.getTime() - (d.getTimezoneOffset() * 60000)).toISOString().slice(0, 16);
+  };
+
+  const parseTimeHHMM = (hhmm, fallbackMins) => {
+    const m = String(hhmm || '').trim().match(/^(\d{1,2}):(\d{2})$/);
+    if (!m) return fallbackMins;
+    const h = Math.max(0, Math.min(23, Number(m[1])));
+    const min = Math.max(0, Math.min(59, Number(m[2])));
+    return h * 60 + min;
+  };
+
+  const updateSmartSpamBadge = () => {
+    if (!DOM.smartSpamBadge) return;
+    const perDay = Math.max(1, Math.min(20, parseInt((DOM.smartPostsPerDay && DOM.smartPostsPerDay.value) || state.settings.smartPostsPerDay, 10) || 3));
+    const pendingCount = state.posts.filter(p => p && p.status !== 'published' && p.status !== 'fb_scheduled' && p.status !== 'fb_draft').length;
+    const daysNeeded = pendingCount > 0 ? Math.ceil(pendingCount / perDay) : 0;
+    const khNum = (n) => (window.KhmerLunar && typeof window.KhmerLunar.toKhmerNum === 'function') ? window.KhmerLunar.toKhmerNum(n) : String(n);
+    const daysNote = daysNeeded > 0 ? ` • ${khNum(pendingCount)} Posts ≈ ${khNum(daysNeeded)} ថ្ងៃចប់` : '';
+
+    DOM.smartSpamBadge.classList.remove('is-safe', 'is-warn', 'is-danger');
+    if (perDay <= 6) {
+      DOM.smartSpamBadge.classList.add('is-safe');
+      DOM.smartSpamBadge.textContent = `🟢 សុវត្ថិភាពល្អ • ${khNum(perDay)} Post/ថ្ងៃ${daysNote}`;
+    } else if (perDay <= 10) {
+      DOM.smartSpamBadge.classList.add('is-warn');
+      DOM.smartSpamBadge.textContent = `🟡 មធ្យម (ជិតថ្ងៃបុណ្យ) • ${khNum(perDay)} Post/ថ្ងៃ${daysNote}`;
+    } else {
+      DOM.smartSpamBadge.classList.add('is-danger');
+      DOM.smartSpamBadge.textContent = `🔴 ហានិភ័យ Spam (${khNum(perDay)}/ថ្ងៃ)! ណែនាំចុច «📦 បង្រួម Album»${daysNote}`;
+    }
+  };
+
+  const syncSmartScheduleUI = () => {
+    const mode = state.settings.scheduleMode === 'interval' ? 'interval' : 'smart';
+    if (DOM.btnScheduleModeSmart) DOM.btnScheduleModeSmart.classList.toggle('active', mode === 'smart');
+    if (DOM.btnScheduleModeInterval) DOM.btnScheduleModeInterval.classList.toggle('active', mode === 'interval');
+    if (DOM.smartSchedulePanel) DOM.smartSchedulePanel.classList.toggle('ss-hidden', mode !== 'smart');
+    if (DOM.classicIntervalPanel) DOM.classicIntervalPanel.classList.toggle('ss-hidden', mode === 'smart');
+
+    if (DOM.smartPostsPerDay) {
+      DOM.smartPostsPerDay.value = String(Math.max(1, Math.min(20, Number(state.settings.smartPostsPerDay) || 3)));
+    }
+    if (DOM.smartStartDate) {
+      DOM.smartStartDate.value = state.settings.smartStartDate || formatLocalYMD(new Date());
+    }
+    if (DOM.smartWindowStart) {
+      DOM.smartWindowStart.value = state.settings.smartWindowStart || '07:30';
+    }
+    if (DOM.smartWindowEnd) {
+      DOM.smartWindowEnd.value = state.settings.smartWindowEnd || '20:30';
+    }
+    if (DOM.smartDeadlineDate) {
+      DOM.smartDeadlineDate.value = state.settings.smartDeadlineDate || '';
+    }
+    if (DOM.smartGapFillFbCheckbox) {
+      DOM.smartGapFillFbCheckbox.checked = state.settings.smartGapFillFb !== false;
+    }
+    if (DOM.albumGroupSizeSelect && state.settings.albumGroupSize) {
+      DOM.albumGroupSizeSelect.value = String(state.settings.albumGroupSize);
+    }
+    updateSmartSpamBadge();
+  };
+
+  const applyDeadlineToPostsPerDay = () => {
+    const deadlineYmd = DOM.smartDeadlineDate ? DOM.smartDeadlineDate.value : '';
+    if (!deadlineYmd) return;
+    const deadlineDate = parseLocalDateYMD(deadlineYmd);
+    if (!deadlineDate) return;
+    const startYmd = (DOM.smartStartDate && DOM.smartStartDate.value) || formatLocalYMD(new Date());
+    const startDate = parseLocalDateYMD(startYmd) || new Date();
+    const todayMidnight = new Date();
+    todayMidnight.setHours(0, 0, 0, 0);
+    const effStart = startDate.getTime() < todayMidnight.getTime() ? todayMidnight : startDate;
+
+    const diffDays = Math.floor((deadlineDate.getTime() - effStart.getTime()) / 86400000) + 1;
+    if (diffDays <= 0) {
+      showToast('ថ្ងៃផុតកំណត់ត្រូវតែស្មើ ឬក្រោយថ្ងៃចាប់ផ្តើម!', 'warning', 3000);
+      return;
+    }
+    const pendingCount = state.posts.filter(p => p && p.status !== 'published' && p.status !== 'fb_scheduled' && p.status !== 'fb_draft').length;
+    if (pendingCount === 0) return;
+
+    const neededPerDay = Math.max(1, Math.min(20, Math.ceil(pendingCount / diffDays)));
+    if (DOM.smartPostsPerDay) DOM.smartPostsPerDay.value = String(neededPerDay);
+    mutateState(s => {
+      s.settings.smartPostsPerDay = neededPerDay;
+      s.settings.smartDeadlineDate = deadlineYmd;
+    }, { save: true });
+    updateSmartSpamBadge();
+    const extraHint = neededPerDay > 10 ? ' (ច្រើនពេក — ណែនាំចុច «📦 បង្រួម Album» ជាមុន!)' : '';
+    showToast(`🧮 គណនា Auto: ${pendingCount} Posts ÷ ${diffDays} ថ្ងៃ = ${neededPerDay} Posts/ថ្ងៃ${extraHint}`, neededPerDay > 10 ? 'warning' : 'info', 3800);
+  };
+
+  // Pure Smart Slot Calculator (Daily Quota + Active Hours + Largest-Gap FB Gap-Fill)
+  const computeSmartSlotTimestamps = ({
+    count,
+    postsPerDay = 3,
+    startDateYmd = '',
+    windowStartHHMM = '07:30',
+    windowEndHHMM = '20:30',
+    busyTimestampsMs = [],
+    nowMs = Date.now()
+  }) => {
+    const kPerDay = Math.max(1, Math.min(20, parseInt(postsPerDay, 10) || 3));
+    const winStartMins = parseTimeHHMM(windowStartHHMM, 7 * 60 + 30);
+    let winEndMins = parseTimeHHMM(windowEndHHMM, 20 * 60 + 30);
+    if (winEndMins <= winStartMins + 30) {
+      winEndMins = Math.min(23 * 60 + 45, winStartMins + 180);
+    }
+
+    const nowDate = new Date(nowMs);
+    const todayMidnight = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate());
+    const parsedStart = parseLocalDateYMD(startDateYmd);
+    const startBase = (parsedStart && parsedStart.getTime() >= todayMidnight.getTime()) ? parsedStart : todayMidnight;
+
+    const minValidMs = nowMs + (14 * 60000);       // Facebook >= 10m future (+4m buffer)
+    const maxValidMs = nowMs + (29 * 86400000);    // Facebook <= 30d window
+    const MIN_GAP_MS = 18 * 60000;                 // >= 18 mins between posts (anti-spam)
+
+    // Group existing busy timestamps by local YYYY-MM-DD
+    const busyByDay = new Map();
+    (busyTimestampsMs || []).forEach(ts => {
+      const ms = Number(ts);
+      if (!Number.isFinite(ms) || ms < todayMidnight.getTime()) return;
+      const key = formatLocalYMD(new Date(ms));
+      if (!busyByDay.has(key)) busyByDay.set(key, []);
+      busyByDay.get(key).push(ms);
+    });
+
+    const assigned = [];
+    const usedDays = new Set();
+    let fbBusyDaysHit = 0;
+
+    for (let dayOffset = 0; dayOffset < 60 && assigned.length < count; dayOffset++) {
+      const dayDate = new Date(startBase.getFullYear(), startBase.getMonth(), startBase.getDate() + dayOffset);
+      const dayKey = formatLocalYMD(dayDate);
+      const winStartMs = new Date(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate(), Math.floor(winStartMins / 60), winStartMins % 60).getTime();
+      const winEndMs = new Date(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate(), Math.floor(winEndMins / 60), winEndMins % 60).getTime();
+
+      const effStartMs = Math.max(winStartMs, minValidMs);
+      if (effStartMs > winEndMs) continue; // today's active window already passed -> move cleanly to next morning
+
+      const busyOnDay = (busyByDay.get(dayKey) || []).slice().sort((a, b) => a - b);
+      if (busyOnDay.length > 0) fbBusyDaysHit++;
+
+      const slotsLeft = Math.max(0, kPerDay - busyOnDay.length);
+      const toPlace = Math.min(slotsLeft, count - assigned.length);
+      if (toPlace <= 0) continue;
+
+      const daySlots = [];
+      if (busyOnDay.length === 0) {
+        if (toPlace === 1) {
+          daySlots.push(Math.ceil(effStartMs / 60000) * 60000);
+        } else {
+          const span = winEndMs - effStartMs;
+          const step = span / (toPlace - 1);
+          for (let i = 0; i < toPlace; i++) {
+            let ts = effStartMs + (i * step);
+            // Gentle natural human-like minute offset (+2..7m on interior slots when spacing allows)
+            if (i > 0 && i < toPlace - 1 && step >= 60 * 60000) {
+              const gentleOffsetMins = (((dayOffset * 7 + i * 5) % 9) - 4); // -4..+4 mins deterministic
+              ts = Math.max(effStartMs + 60000, Math.min(winEndMs - 60000, ts + gentleOffsetMins * 60000));
+            }
+            ts = Math.round(ts / 60000) * 60000;
+            if (daySlots.length > 0 && ts - daySlots[daySlots.length - 1] < 10 * 60000) {
+              ts = daySlots[daySlots.length - 1] + 10 * 60000;
+            }
+            if (ts <= winEndMs) daySlots.push(ts);
+          }
+        }
+      } else {
+        // Greedy Largest-Gap Midpoint Placement: slots new posts right into widest gaps between existing FB scheduled posts!
+        const anchors = [effStartMs];
+        busyOnDay.forEach(ts => {
+          if (ts > effStartMs && ts < winEndMs) anchors.push(ts);
+        });
+        anchors.push(winEndMs);
+        anchors.sort((a, b) => a - b);
+
+        for (let p = 0; p < toPlace; p++) {
+          let bestIdx = -1;
+          let bestGap = 0;
+          for (let i = 0; i < anchors.length - 1; i++) {
+            const gap = anchors[i + 1] - anchors[i];
+            if (gap > bestGap) {
+              bestGap = gap;
+              bestIdx = i;
+            }
+          }
+          if (bestIdx < 0 || bestGap < MIN_GAP_MS) break;
+          const mid = Math.round(((anchors[bestIdx] + anchors[bestIdx + 1]) / 2) / 60000) * 60000;
+          if (mid < minValidMs) break;
+          anchors.splice(bestIdx + 1, 0, mid);
+          daySlots.push(mid);
+        }
+        daySlots.sort((a, b) => a - b);
+      }
+
+      if (daySlots.length > 0) {
+        usedDays.add(dayKey);
+        assigned.push(...daySlots);
+      }
+    }
+
+    return {
+      timestamps: assigned,
+      daysUsed: usedDays.size,
+      fbBusyDaysHit,
+      overflowBeyond30Days: assigned.some(t => t > maxValidMs)
+    };
+  };
+
+  // Query Real Existing Scheduled Posts from Selected Facebook Page(s) for Gap-Fill
+  const fetchExistingFbScheduledTimestamps = async () => {
+    const busyMs = [];
+    // Always include local posts already synced as fb_scheduled
+    state.posts.forEach(p => {
+      if (p && p.status === 'fb_scheduled' && p.scheduledTime) {
+        const ms = new Date(p.scheduledTime).getTime();
+        if (!Number.isNaN(ms)) busyMs.push(ms);
+      }
+    });
+
+    const selectedPages = state.destinations.filter(d => d.type === 'page' && d.selected && d.token && !String(d.token).startsWith('EAAG_DEMO_'));
+    const fallbackPages = selectedPages.length > 0
+      ? selectedPages
+      : state.destinations.filter(d => d.type === 'page' && d.token && !String(d.token).startsWith('EAAG_DEMO_')).slice(0, 1);
+
+    if (fallbackPages.length === 0) {
+      return { busyMs, remoteCount: 0, fetchedPages: 0, error: null };
+    }
+
+    let remoteCount = 0;
+    let fetchedPages = 0;
+    let lastError = null;
+
+    await Promise.all(fallbackPages.map(async (page) => {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 4000) : null;
+      try {
+        const url = `https://graph.facebook.com/v20.0/${encodeURIComponent(page.id)}/scheduled_posts?fields=id,scheduled_publish_time&limit=100&access_token=${encodeURIComponent(page.token)}`;
+        const res = await fetch(url, controller ? { signal: controller.signal } : undefined);
+        const json = await res.json();
+        if (json && Array.isArray(json.data)) {
+          fetchedPages++;
+          json.data.forEach(item => {
+            const sec = Number(item && item.scheduled_publish_time);
+            if (Number.isFinite(sec) && sec > 0) {
+              busyMs.push(sec * 1000);
+              remoteCount++;
+            }
+          });
+        } else if (json && json.error) {
+          lastError = json.error.message || 'Graph API error';
+        }
+      } catch (err) {
+        lastError = (err && err.name === 'AbortError') ? 'Timeout' : (err && err.message ? err.message : 'Network error');
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }));
+
+    return { busyMs, remoteCount, fetchedPages, error: lastError };
+  };
+
+  // Run Smart Schedule (Async because it can check existing FB scheduled posts for Gap-Fill!)
+  const calculateSmartSchedules = async ({ skipRemoteFetch = false } = {}) => {
+    const pendingPosts = state.posts.filter(p => p && p.status !== 'published' && p.status !== 'fb_scheduled' && p.status !== 'fb_draft');
+    if (pendingPosts.length === 0) {
+      showToast('Posts ទាំងអស់ត្រូវបាន Publish ឬកំណត់ម៉ោងលើ Facebook រួចរាល់ហើយ!', 'info');
+      return;
+    }
+
+    const postsPerDay = Math.max(1, Math.min(20, parseInt((DOM.smartPostsPerDay && DOM.smartPostsPerDay.value) || state.settings.smartPostsPerDay, 10) || 3));
+    const startDateYmd = (DOM.smartStartDate && DOM.smartStartDate.value) || formatLocalYMD(new Date());
+    const windowStartHHMM = (DOM.smartWindowStart && DOM.smartWindowStart.value) || '07:30';
+    const windowEndHHMM = (DOM.smartWindowEnd && DOM.smartWindowEnd.value) || '20:30';
+    const useGapFill = DOM.smartGapFillFbCheckbox ? DOM.smartGapFillFbCheckbox.checked : (state.settings.smartGapFillFb !== false);
+
+    let busyTimestampsMs = [];
+    let fbSyncSummary = '';
+
+    if (useGapFill && !skipRemoteFetch) {
+      if (DOM.smartFbSyncNote) {
+        DOM.smartFbSyncNote.classList.remove('ss-hidden');
+        DOM.smartFbSyncNote.textContent = '🔄 កំពុងឆែកម៉ោង Scheduled Posts លើ Facebook Page...';
+      }
+      const fbRes = await fetchExistingFbScheduledTimestamps();
+      busyTimestampsMs = fbRes.busyMs;
+      if (DOM.smartFbSyncNote) {
+        if (fbRes.remoteCount > 0) {
+          fbSyncSummary = `📡 រកឃើញ ${fbRes.remoteCount} Posts ជាប់ស្រាប់លើ FB ➜ បានដាក់ Post ថ្មីចូលចន្លោះម៉ោងទំនេរស្វ័យប្រវត្តិ!`;
+          DOM.smartFbSyncNote.textContent = fbSyncSummary;
+        } else if (fbRes.fetchedPages > 0) {
+          fbSyncSummary = '✅ បានឆែក FB Page ហើយ (គ្មាន Post ជាប់ម៉ោងស្រាប់ទេ)';
+          DOM.smartFbSyncNote.textContent = fbSyncSummary;
+        } else if (fbRes.error) {
+          DOM.smartFbSyncNote.textContent = `ℹ️ ប្រើម៉ោងក្នុង App (មិនអាចឆែក FB: ${fbRes.error})`;
+        } else {
+          DOM.smartFbSyncNote.classList.add('ss-hidden');
+        }
+      }
+    } else if (useGapFill) {
+      // Even when skipping remote fetch, respect local fb_scheduled posts
+      state.posts.forEach(p => {
+        if (p && p.status === 'fb_scheduled' && p.scheduledTime) {
+          const ms = new Date(p.scheduledTime).getTime();
+          if (!Number.isNaN(ms)) busyTimestampsMs.push(ms);
+        }
+      });
+    } else if (DOM.smartFbSyncNote) {
+      DOM.smartFbSyncNote.classList.add('ss-hidden');
+    }
+
+    const plan = computeSmartSlotTimestamps({
+      count: pendingPosts.length,
+      postsPerDay,
+      startDateYmd,
+      windowStartHHMM,
+      windowEndHHMM,
+      busyTimestampsMs
+    });
+
+    if (plan.timestamps.length === 0) {
+      showToast('មិនអាចរៀបម៉ោងបានទេ — សូមពិនិត្យម៉ោងចាប់ផ្តើម ដល់ម៉ោងបញ្ចប់ ឬបន្ថែម Post/ថ្ងៃ!', 'warning', 4200);
+      return;
+    }
+
+    let updatedCount = 0;
+    mutateState(s => {
+      s.settings.scheduleMode = 'smart';
+      s.settings.smartPostsPerDay = postsPerDay;
+      s.settings.smartStartDate = startDateYmd;
+      s.settings.smartWindowStart = windowStartHHMM;
+      s.settings.smartWindowEnd = windowEndHHMM;
+      s.settings.smartGapFillFb = useGapFill;
+
+      pendingPosts.forEach((post, i) => {
+        const ts = plan.timestamps[i];
+        if (!ts) return;
+        post.scheduledTime = formatLocalIsoDatetime(new Date(ts));
+        post.status = 'scheduled';
+        post.lastError = null;
+        syncPostAutoDateOnScheduleChange(post);
+        updatedCount++;
+      });
+    }, { renderPosts: true, renderPreview: true });
+
+    updateSmartSpamBadge();
+
+    const gapNote = plan.fbBusyDaysHit > 0 ? ' (រំលងម៉ោងជាប់លើ FB & បំពេញចន្លោះទំនេរ)' : '';
+    const overflowNote = plan.overflowBeyond30Days ? ' ⚠️ លើស 30 ថ្ងៃ FB Limit — ណែនាំចុច «📦 បង្រួម Album»!' : '';
+    const msg = `🧠 Smart Schedule: រៀបម៉ោងជូន ${updatedCount} Posts (${postsPerDay}/ថ្ងៃ • ${plan.daysUsed} ថ្ងៃ • ${windowStartHHMM}–${windowEndHHMM})${gapNote}${overflowNote}`;
+    logMessage(msg, plan.overflowBeyond30Days ? 'warning' : 'success');
+    showToast(msg, plan.overflowBeyond30Days ? 'warning' : 'success', 4800);
+  };
+
+  // Auto-Calculate Schedules across Posts (Dispatches Smart Daily Mode vs Classic Interval Mode)
+  const calculateAutoSchedules = async (options = {}) => {
     if (state.posts.length === 0) {
       showToast('មិនទាន់មាន Post ទេ! សូម Upload រូបភាព ឬបង្កើត Text Post ជាមុនសិន។', 'warning');
+      return;
+    }
+
+    if ((state.settings.scheduleMode || 'smart') === 'smart' && !options.forceInterval) {
+      await calculateSmartSchedules(options);
       return;
     }
 
@@ -1776,15 +2369,18 @@ document.addEventListener('DOMContentLoaded', () => {
       const mainImg = post.images[0] || '';
       const extraImgs = post.images.slice(1);
       const donorInfo = post.posterMeta ? extractDonorFromPost(post, batchDonorCtx) : null;
+      const isMergedAlbum = Array.isArray(post.mergedAlbumItems) && post.mergedAlbumItems.length > 1;
       const donorChipHtml = (donorInfo && donorInfo.name)
-        ? `<span class="post-donor-chip" title="${escapeHtml(donorInfo.lines.join(' | '))}">👤 ${escapeHtml(donorInfo.name)}${donorInfo.amount ? ` • ${escapeHtml(donorInfo.amount)}` : ''}</span>`
-        : '';
+        ? (donorInfo.donorCount > 1
+            ? `<span class="post-donor-chip" title="${escapeHtml(donorInfo.lines.join(' | '))}">👥 ${donorInfo.donorCount} សប្បុរសជន (${escapeHtml(donorInfo.firstName)} +${donorInfo.donorCount - 1})</span>`
+            : `<span class="post-donor-chip" title="${escapeHtml(donorInfo.lines.join(' | '))}">👤 ${escapeHtml(donorInfo.name)}${donorInfo.amount ? ` • ${escapeHtml(donorInfo.amount)}` : ''}</span>`)
+        : (isMergedAlbum ? `<span class="post-donor-chip">📦 Album ${post.mergedAlbumItems.length} រូប</span>` : '');
       const shortDates = formatShortPostDates(getEffectiveDateForPost(post));
       const khNum = (n) => (window.KhmerLunar && typeof window.KhmerLunar.toKhmerNum === 'function') ? window.KhmerLunar.toKhmerNum(n) : String(n);
       const syncExtraLabel = extraImgs.length === 1
         ? 'ដាក់រូបទី២ ទៅ Posts ផ្សេង'
         : `ដាក់រូបទី២-${khNum(extraImgs.length + 1)} ទៅ Posts ផ្សេង`;
-      const syncExtraBtnHtml = extraImgs.length > 0
+      const syncExtraBtnHtml = (extraImgs.length > 0 && !isMergedAlbum)
         ? `<button type="button" class="btn-sync-extra-media" data-post-id="${post.id}" title="ចម្លងរូបបន្ថែម (${extraImgs.length} សន្លឹក) ពី Post នេះទៅដាក់លើ Posts ផ្សេងទៀត (ឬ Posts ដែលបានធីកជ្រើស) ដោយ 1 Click"><i data-lucide="copy-plus"></i><span>${syncExtraLabel}</span></button>`
         : '';
       const captionRows = Math.min(9, Math.max(4, String(post.caption || '').split('\n').length + 1));
@@ -2071,7 +2667,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     imageFiles.forEach((file, idx) => {
       const reader = new FileReader();
-      reader.onload = (e) => {
+      reader.onload = async (e) => {
         const imgUrl = e.target.result;
         const extracted = extractNameFromFilename(file.name);
         const meta = extracted ? { fields: {}, headers: [], nameHeader: '', sourceFileName: file.name } : null;
@@ -2089,7 +2685,7 @@ document.addEventListener('DOMContentLoaded', () => {
             ordered.forEach(p => s.posts.push(p));
           }, { save: false });
           if (autoSplit) {
-            calculateAutoSchedules();
+            await calculateAutoSchedules();
           }
           if (state.settings.captionAutoApply !== false) {
             applyTemplateToTargetPosts(ordered);
@@ -2993,24 +3589,79 @@ document.addEventListener('DOMContentLoaded', () => {
       headerProfileBadge.addEventListener('click', () => DOM.settingsModal.classList.add('active'));
     }
 
-    // Auto-Schedule Button + Instant Recalculate when Interval or Start Time changes
-    DOM.btnApplyAutoSchedule.addEventListener('click', calculateAutoSchedules);
+    // Auto-Schedule Button (Smart Daily Quota + FB Gap-Fill OR Classic Interval)
+    DOM.btnApplyAutoSchedule.addEventListener('click', () => calculateAutoSchedules());
+
+    // Smart Schedule Mode Tabs (Smart Post/Day vs Classic Interval)
+    const switchScheduleMode = (mode) => {
+      mutateState(s => {
+        s.settings.scheduleMode = mode === 'interval' ? 'interval' : 'smart';
+      }, { save: true });
+      syncSmartScheduleUI();
+    };
+    if (DOM.btnScheduleModeSmart) DOM.btnScheduleModeSmart.addEventListener('click', () => switchScheduleMode('smart'));
+    if (DOM.btnScheduleModeInterval) DOM.btnScheduleModeInterval.addEventListener('click', () => switchScheduleMode('interval'));
+
+    // Smart Schedule Controls (live anti-spam badge + deadline auto-calc + persistence)
+    if (DOM.smartPostsPerDay) {
+      DOM.smartPostsPerDay.addEventListener('input', () => {
+        const v = Math.max(1, Math.min(20, parseInt(DOM.smartPostsPerDay.value, 10) || 1));
+        mutateState(s => { s.settings.smartPostsPerDay = v; }, { save: true });
+        updateSmartSpamBadge();
+      });
+    }
+    if (DOM.smartStartDate) {
+      DOM.smartStartDate.addEventListener('change', () => {
+        mutateState(s => { s.settings.smartStartDate = DOM.smartStartDate.value; }, { save: true });
+        if (DOM.smartDeadlineDate && DOM.smartDeadlineDate.value) applyDeadlineToPostsPerDay();
+      });
+    }
+    if (DOM.smartWindowStart) {
+      DOM.smartWindowStart.addEventListener('change', () => {
+        mutateState(s => { s.settings.smartWindowStart = DOM.smartWindowStart.value; }, { save: true });
+      });
+    }
+    if (DOM.smartWindowEnd) {
+      DOM.smartWindowEnd.addEventListener('change', () => {
+        mutateState(s => { s.settings.smartWindowEnd = DOM.smartWindowEnd.value; }, { save: true });
+      });
+    }
+    if (DOM.smartDeadlineDate) {
+      DOM.smartDeadlineDate.addEventListener('change', () => {
+        mutateState(s => { s.settings.smartDeadlineDate = DOM.smartDeadlineDate.value; }, { save: true });
+        applyDeadlineToPostsPerDay();
+      });
+    }
+    if (DOM.smartGapFillFbCheckbox) {
+      DOM.smartGapFillFbCheckbox.addEventListener('change', (e) => {
+        mutateState(s => { s.settings.smartGapFillFb = e.currentTarget.checked; }, { save: true });
+      });
+    }
+
+    // 1-Click Album Merge & Split Toolbar Controls
+    if (DOM.albumGroupSizeSelect) {
+      DOM.albumGroupSizeSelect.addEventListener('change', () => {
+        mutateState(s => { s.settings.albumGroupSize = parseInt(DOM.albumGroupSizeSelect.value, 10) || 4; }, { save: true });
+      });
+    }
+    if (DOM.btnMergeAlbumPosts) DOM.btnMergeAlbumPosts.addEventListener('click', mergePostsIntoAlbums);
+    if (DOM.btnSplitAlbumPosts) DOM.btnSplitAlbumPosts.addEventListener('click', splitMergedAlbumPosts);
 
     if (DOM.scheduleInterval) {
       DOM.scheduleInterval.addEventListener('change', () => {
         mutateState(s => {
           s.settings.scheduleInterval = DOM.scheduleInterval.value;
         }, { save: true });
-        if (state.posts.length > 0) {
-          calculateAutoSchedules();
+        if (state.posts.length > 0 && state.settings.scheduleMode === 'interval') {
+          calculateAutoSchedules({ forceInterval: true });
         }
       });
     }
 
     if (DOM.scheduleStartTime) {
       DOM.scheduleStartTime.addEventListener('change', () => {
-        if (state.posts.length > 0 && DOM.scheduleStartTime.value) {
-          calculateAutoSchedules();
+        if (state.posts.length > 0 && DOM.scheduleStartTime.value && state.settings.scheduleMode === 'interval') {
+          calculateAutoSchedules({ forceInterval: true });
         }
       });
     }
@@ -4546,7 +5197,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   };
 
-  const finalizePosterBridgeSession = (sessionId) => {
+  const finalizePosterBridgeSession = async (sessionId) => {
     const session = posterBridgeSessions.get(sessionId);
     posterBridgeSessions.delete(sessionId);
     const items = session ? session.items.filter(Boolean) : [];
@@ -4564,7 +5215,7 @@ document.addEventListener('DOMContentLoaded', () => {
     mutateState((st) => {
       newPosts.forEach(p => st.posts.push(p));
     }, { save: false });
-    if (autoSplit) calculateAutoSchedules();
+    if (autoSplit) await calculateAutoSchedules();
 
     let appliedCaptions = 0;
     if (state.settings.captionAutoApply !== false) {
@@ -4644,7 +5295,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       case 'BATCH_END': {
         await persistRestorePromise; // never let an IDB restore overwrite freshly received posters
-        const added = finalizePosterBridgeSession(sessionId);
+        const added = await finalizePosterBridgeSession(sessionId);
         replyToPoster(event, { type: 'DONE', sessionId, added });
         break;
       }
@@ -4670,6 +5321,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initDefaultTime();
     const hasSavedState = loadStateFromLocalStorage();
     syncCaptionTemplateUI();
+    syncSmartScheduleUI();
     renderDestinations();
     renderPosts();
     renderFBPreview();

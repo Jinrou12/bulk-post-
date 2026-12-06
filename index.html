@@ -19,7 +19,7 @@
   <!-- Facebook JavaScript SDK Root -->
   <div id="fb-root"></div>
 
-  <link rel="stylesheet" href="styles.css?v=20261207b" />
+  <link rel="stylesheet" href="styles.css?v=20261207c" />
 </head>
 
 <body>
@@ -176,8 +176,8 @@
           </div>
         </div>
 
-        <!-- 3. Auto-Schedule Interval & Native Push -->
-        <div class="card-box">
+        <!-- 3. Smart Auto-Schedule & Native Push -->
+        <div class="card-box" id="smartScheduleCard">
           <div class="card-title">
             <div class="card-title-left">
               <span class="step-pill">3</span>
@@ -185,21 +185,74 @@
             </div>
           </div>
 
-          <div class="form-group">
-            <label class="form-label">ថ្ងៃ/ម៉ោង ចាប់ផ្តើមផុសដំបូង</label>
-            <input type="datetime-local" class="form-control" id="scheduleStartTime" />
+          <!-- Clean 2-Mode Switcher: Smart Daily Quota vs Classic Fixed Interval -->
+          <div class="ss-mode-tabs" role="tablist">
+            <button type="button" class="ss-mode-tab active" data-schedule-mode="smart" id="btnScheduleModeSmart">
+              🧠 Smart (Post/ថ្ងៃ)
+            </button>
+            <button type="button" class="ss-mode-tab" data-schedule-mode="interval" id="btnScheduleModeInterval">
+              ⏱️ ចន្លោះថេរ
+            </button>
           </div>
 
-          <div class="form-group">
-            <label class="form-label">ចន្លោះពេលផុសបន្តបន្ទាប់</label>
-            <select class="form-control" id="scheduleInterval">
-              <option value="15">រៀងរាល់ ១៥ នាទី (15 mins)</option>
-              <option value="30" selected>រៀងរាល់ ៣០ នាទី (30 mins)</option>
-              <option value="60">រៀងរាល់ ១ ម៉ោង (1 Hour)</option>
-              <option value="120">រៀងរាល់ ២ ម៉ោង (2 Hours)</option>
-              <option value="360">រៀងរាល់ ៦ ម៉ោង (6 Hours)</option>
-              <option value="1440">រៀងរាល់ ១ ថ្ងៃ (1 Day)</option>
-            </select>
+          <!-- Mode A: Smart Daily Quota + Active Hours + FB Gap-Fill -->
+          <div id="smartSchedulePanel" class="ss-panel">
+            <div class="ss-grid-2">
+              <div class="form-group">
+                <label class="form-label" for="smartPostsPerDay">ចំនួន Post / ថ្ងៃ</label>
+                <input type="number" class="form-control" id="smartPostsPerDay" min="1" max="20" value="3" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="smartStartDate">ចាប់ពីថ្ងៃ</label>
+                <input type="date" class="form-control" id="smartStartDate" />
+              </div>
+            </div>
+
+            <div class="ss-grid-2">
+              <div class="form-group">
+                <label class="form-label" for="smartWindowStart">ម៉ោងចាប់ផ្តើម</label>
+                <input type="time" class="form-control" id="smartWindowStart" value="07:30" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="smartWindowEnd">ដល់ម៉ោង</label>
+                <input type="time" class="form-control" id="smartWindowEnd" value="20:30" />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="smartDeadlineDate">ថ្ងៃបុណ្យ/ផុតកំណត់ (ស្រេចចិត្ត — គណនា Post/ថ្ងៃ Auto)</label>
+              <input type="date" class="form-control" id="smartDeadlineDate" />
+            </div>
+
+            <div class="ss-spam-badge is-safe" id="smartSpamBadge">
+              🟢 សុវត្ថិភាពល្អ • ៣ Post/ថ្ងៃ
+            </div>
+
+            <label class="custom-checkbox compact-checkbox ss-gapfill-check" title="ទាញមើល Scheduled Posts ដែលជាប់ស្រាប់លើ Facebook Page រួចយក Post ថ្មីដាក់ចូលចន្លោះម៉ោងទំនេរស្វ័យប្រវត្តិ (មិនជាន់ម៉ោងចាស់)">
+              <input type="checkbox" id="smartGapFillFbCheckbox" checked />
+              <span>ឆែកម៉ោងជាប់លើ FB រួចដាក់ចូលចន្លោះទំនេរ</span>
+            </label>
+            <div class="ss-fb-sync-note ss-hidden" id="smartFbSyncNote"></div>
+          </div>
+
+          <!-- Mode B: Classic Fixed Interval (preserved 100%) -->
+          <div id="classicIntervalPanel" class="ss-panel ss-hidden">
+            <div class="form-group">
+              <label class="form-label">ថ្ងៃ/ម៉ោង ចាប់ផ្តើមផុសដំបូង</label>
+              <input type="datetime-local" class="form-control" id="scheduleStartTime" />
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">ចន្លោះពេលផុសបន្តបន្ទាប់</label>
+              <select class="form-control" id="scheduleInterval">
+                <option value="15">រៀងរាល់ ១៥ នាទី (15 mins)</option>
+                <option value="30" selected>រៀងរាល់ ៣០ នាទី (30 mins)</option>
+                <option value="60">រៀងរាល់ ១ ម៉ោង (1 Hour)</option>
+                <option value="120">រៀងរាល់ ២ ម៉ោង (2 Hours)</option>
+                <option value="360">រៀងរាល់ ៦ ម៉ោង (6 Hours)</option>
+                <option value="1440">រៀងរាល់ ១ ថ្ងៃ (1 Day)</option>
+              </select>
+            </div>
           </div>
 
           <div class="sidebar-btn-stack">
@@ -356,6 +409,22 @@
             </label>
 
             <div class="toolbar-bulk-actions">
+              <div class="fb-album-pack-group" title="បង្រួមច្រើន Poster ចូល ១ Album Post ដើម្បីការពារ Spam Page និងរួមឈ្មោះសប្បុរសជនស្វ័យប្រវត្តិ">
+                <select class="form-control form-control-sm fb-album-size-select" id="albumGroupSizeSelect" aria-label="ចំនួនរូបក្នុង ១ Album Post">
+                  <option value="2">២ រូប/Post</option>
+                  <option value="3">៣ រូប/Post</option>
+                  <option value="4" selected>៤ រូប/Post</option>
+                  <option value="5">៥ រូប/Post</option>
+                </select>
+                <button class="btn btn-secondary btn-sm fb-bulk-album-btn" id="btnMergeAlbumPosts"
+                  title="បង្រួម Posts (ទាំងអស់ ឬដែលធីកជ្រើស) ទៅជា Album Post ដោយ 1 Click">
+                  <i data-lucide="layers"></i> <span>បង្រួម Album</span>
+                </button>
+                <button class="btn btn-secondary btn-sm fb-bulk-split-btn fb-tb-hidden" id="btnSplitAlbumPosts"
+                  title="បំបែក Album Posts ត្រឡប់ទៅជា ១ រូប = ១ Post វិញ">
+                  <i data-lucide="ungroup"></i> <span>បំបែកវិញ</span>
+                </button>
+              </div>
               <button class="btn btn-secondary btn-sm fb-bulk-extra-media-btn" id="btnAddExtraMediaBulk"
                 title="ជ្រើសរូបទី ២, ៣... ពីកុំព្យូទ័រ រួចបញ្ចូលលើ Posts ទាំងអស់ (ឬ Posts ដែលបានធីកជ្រើស) ម្តងតែម្តង">
                 <i data-lucide="images"></i> <span>+ រូបទី២,៣</span>
@@ -839,7 +908,7 @@
   <script src="khmer-lunar.js?v=20261206f"></script>
 
   <!-- Core App Logic JavaScript -->
-  <script src="app.js?v=20261207b"></script>
+  <script src="app.js?v=20261207c"></script>
 
   <!-- Facebook SDK (loads async after page is ready) -->
   <script>
