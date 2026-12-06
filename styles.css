@@ -2546,10 +2546,6 @@ body.light-theme #postsContainer .post-date-combined-chip {
 }
 
 /* Clean Card 4 Progress Bar & Collapsible Advanced Settings (Strictly Scoped) */
-#thankYouCaptionBox .ty-date-preview {
-  margin-bottom: 8px;
-}
-
 #thankYouCaptionBox .ty-apply-btn {
   margin-bottom: 6px;
 }

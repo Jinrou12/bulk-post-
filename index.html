@@ -19,7 +19,7 @@
   <!-- Facebook JavaScript SDK Root -->
   <div id="fb-root"></div>
 
-  <link rel="stylesheet" href="styles.css?v=20261207a" />
+  <link rel="stylesheet" href="styles.css?v=20261207b" />
 </head>
 
 <body>
@@ -232,16 +232,15 @@
 
           <div class="form-group">
             <textarea class="form-control ty-template-textarea" id="globalCaptionInput" rows="6"
-              placeholder="បញ្ចូលទម្រង់ Caption... អាចប្រើ {donors} និង {date_full}"></textarea>
+              placeholder="បញ្ចូលទម្រង់ Caption... អាចប្រើ {name} {amount} {date_full}"></textarea>
           </div>
 
-          <!-- Clean 2-Pill Variable Inserters (Donors + Combined Lunar/Solar Date) -->
+          <!-- Clean 3-Pill Variable Inserters (Name + Money/Item + Combined Date) -->
           <div class="ty-tag-row" title="ចុចដើម្បីបញ្ចូលអថេរស្វ័យប្រវត្តិ">
-            <button type="button" class="ty-tag-pill" data-placeholder="{donors}" title="បញ្ចូលឈ្មោះសប្បុរសជន (និងចំនួនលុយបើមាន)">+ ឈ្មោះ/លុយ</button>
+            <button type="button" class="ty-tag-pill" data-placeholder="{name}" title="បញ្ចូលឈ្មោះសប្បុរសជន">+ ឈ្មោះ</button>
+            <button type="button" class="ty-tag-pill" data-placeholder="{amount}" title="បញ្ចូលចំនួនលុយ ឬវត្ថុ/ទេយ្យទាន (បើមាន)">+ លុយ/វត្ថុ</button>
             <button type="button" class="ty-tag-pill" data-placeholder="{date_full}" title="បញ្ចូលកាលបរិច្ឆេទ ចន្ទគតិ + សុរិយគតិ ស្វ័យប្រវត្តិ">+ 📅 កាលបរិច្ឆេទ</button>
           </div>
-
-          <div class="ty-date-preview" id="khmerDateAutoPreview" title="កាលបរិច្ឆេទ ចន្ទគតិ និង សុរិយគតិ ស្វ័យប្រវត្តិ"></div>
 
           <!-- Single Clear Primary Action Button + Live % Progress Bar -->
           <button class="btn btn-primary btn-full ty-apply-btn" id="btnApplyGlobalCaption">
@@ -299,7 +298,7 @@
                     <select class="form-control ty-mini-select" id="captionNameColSelect"></select>
                   </div>
                   <div>
-                    <label for="captionAmountColSelect">Column លុយ (បើមាន)</label>
+                    <label for="captionAmountColSelect">Column លុយ/វត្ថុ (បើមាន)</label>
                     <select class="form-control ty-mini-select" id="captionAmountColSelect"></select>
                   </div>
                 </div>
@@ -840,7 +839,7 @@
   <script src="khmer-lunar.js?v=20261206f"></script>
 
   <!-- Core App Logic JavaScript -->
-  <script src="app.js?v=20261207a"></script>
+  <script src="app.js?v=20261207b"></script>
 
   <!-- Facebook SDK (loads async after page is ready) -->
   <script>

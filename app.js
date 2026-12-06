@@ -90,7 +90,6 @@ document.addEventListener('DOMContentLoaded', () => {
     captionDateModeSelect: document.getElementById('captionDateModeSelect'),
     captionCustomDateRow: document.getElementById('captionCustomDateRow'),
     captionCustomDateInput: document.getElementById('captionCustomDateInput'),
-    khmerDateAutoPreview: document.getElementById('khmerDateAutoPreview'),
     captionDonorScopeSelect: document.getElementById('captionDonorScopeSelect'),
     captionColMapBox: document.getElementById('captionColMapBox'),
     captionNameColSelect: document.getElementById('captionNameColSelect'),
@@ -942,7 +941,7 @@ document.addEventListener('DOMContentLoaded', () => {
       amountCol = list.find(h =>
         h !== nameCol &&
         !isNonMoneyHeader(h) &&
-        /បច្ច័យ|ថវិកា|ទឹកប្រាក់|ប្រាក់|លុយ|ចំនួន|បរិច្ចាគ|តម្លៃ|សរុប|amount|money|donation|cash|price|total|riel|usd|khr|fund/i.test(h)
+        /បច្ច័យ|ថវិកា|ទឹកប្រាក់|ប្រាក់|លុយ|ចំនួន|បរិច្ចាគ|តម្លៃ|សរុប|វត្ថុ|សម្ភារ|ទេយ្យ|អំណោយ|amount|money|donation|cash|price|total|riel|usd|khr|fund|item|gift|goods|offering/i.test(h)
       ) || '';
 
       if (!amountCol && fieldsList.length > 0) {
@@ -968,7 +967,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (/^(?:គ្មាន|none|n\/a|null|undefined)$/i.test(clean)) return '';
     if (/^(?:0+(?:[.,]0+)?|០+(?:[.,]០+)?)\s*(?:រៀល|៛|\$|usd|khr)?$/i.test(clean)) return '';
     if (/^ចំនួន/.test(clean)) return clean;
-    return /^[0-9$]/.test(clean) ? `ចំនួន ${clean}` : `ចំនួន${clean}`;
+    // Money/numeric values get "ចំនួន" prefix; donated items (e.g. "អង្ករ ២បាវ") stay natural as-is
+    if (/^[0-9$]/.test(clean)) return `ចំនួន ${clean}`;
+    if (/^[០-៩]/.test(clean)) return `ចំនួន${clean}`;
+    return clean;
   };
 
   const extractDonorFromPost = (post, batchContext = null) => {
@@ -1126,15 +1128,7 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   const refreshKhmerDatePreview = () => {
-    if (!DOM.khmerDateAutoPreview) return;
-    const mode = state.settings.captionDateMode || 'schedule';
-    const samplePost = (mode === 'schedule' && state.posts.length > 0)
-      ? (state.posts.find(p => p.id === state.activePreviewPostId) || state.posts[0])
-      : null;
-    const dates = formatKhmerDates(getEffectiveDateForPost(samplePost));
-    DOM.khmerDateAutoPreview.textContent = mode === 'schedule'
-      ? `📅 តាមថ្ងៃ Schedule (គំរូ)៖ ${dates.full}`
-      : `📅 ${dates.full}`;
+    // Removed preview box from Card 4 per user's clean UI preference
   };
 
   const syncCaptionTemplateUI = () => {
@@ -1194,7 +1188,7 @@ document.addEventListener('DOMContentLoaded', () => {
     DOM.captionNameColSelect.value = headers.includes(prevNameSetting) ? prevNameSetting : '';
 
     const prevAmtSetting = state.settings.captionAmountCol || '';
-    const autoAmtLabel = detected.amountCol ? detected.amountCol : 'គ្មានលុយ';
+    const autoAmtLabel = detected.amountCol ? detected.amountCol : 'គ្មានលុយ/វត្ថុ';
     DOM.captionAmountColSelect.innerHTML =
       `<option value="">ស្វ័យប្រវត្តិ (${escapeHtml(autoAmtLabel)})</option>` +
       `<option value="__none__">គ្មាន (បង្ហាញតែឈ្មោះ)</option>` +
@@ -3138,7 +3132,13 @@ document.addEventListener('DOMContentLoaded', () => {
         mutateState(s => {
           s.settings.captionTemplate = ta.value;
         }, { save: true });
-        showToast(`បានបញ្ចូល ${token === '{date_full}' ? 'កាលបរិច្ឆេទ Auto' : 'ឈ្មោះ/លុយ'}`, 'info', 1600);
+        const tokenLabels = {
+          '{name}': 'ឈ្មោះ',
+          '{amount}': 'លុយ/វត្ថុ',
+          '{date_full}': 'កាលបរិច្ឆេទ',
+          '{donors}': 'ឈ្មោះ/លុយ'
+        };
+        showToast(`បានបញ្ចូល ${tokenLabels[token] || token}`, 'info', 1600);
       });
     });
 
