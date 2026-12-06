@@ -51,7 +51,11 @@ document.addEventListener('DOMContentLoaded', () => {
     schedulerTickBusy: false,
     cloudUnlockAvailable: false,
     cloudUnlockConfigured: false,
-    cloudUnlockMissing: []
+    cloudUnlockMissing: [],
+    cloudQueueAvailable: false,
+    cloudQueueConfigured: false,
+    cloudQueueBlobConfigured: false,
+    cloudQueueMissing: []
   };
 
   // Legacy fake destination IDs to auto-purge from old localStorage sessions
@@ -95,7 +99,12 @@ document.addEventListener('DOMContentLoaded', () => {
     smartGapFillFbCheckbox: document.getElementById('smartGapFillFbCheckbox'),
     smartFbSyncNote: document.getElementById('smartFbSyncNote'),
     btnApplyAutoSchedule: document.getElementById('btnApplyAutoSchedule'),
+    btnSyncAllToCloud: document.getElementById('btnSyncAllToCloud'),
     btnPushAllNativeSchedule: document.getElementById('btnPushAllNativeSchedule'),
+    cloudQueuePanel: document.getElementById('cloudQueuePanel'),
+    cloudQueueStatusText: document.getElementById('cloudQueueStatusText'),
+    btnPullCloudQueue: document.getElementById('btnPullCloudQueue'),
+    btnRunCloudDueNow: document.getElementById('btnRunCloudDueNow'),
     targetDestinationsList: document.getElementById('targetDestinationsList'),
     selectedPagesCountBadge: document.getElementById('selectedPagesCountBadge'),
     btnSelectAllPages: document.getElementById('btnSelectAllPages'),
@@ -680,7 +689,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Update Header & Counter Stats
   const updateStats = () => {
     const draftCount = state.posts.filter(p => p.status === 'draft' || p.status === 'fb_draft').length;
-    const scheduledCount = state.posts.filter(p => p.status === 'scheduled' || p.status === 'fb_scheduled').length;
+    const scheduledCount = state.posts.filter(p => p.status === 'scheduled' || p.status === 'fb_scheduled' || p.status === 'cloud_queued').length;
     const publishedCount = state.posts.filter(p => p.status === 'published').length;
 
     DOM.statTotalPosts.textContent = state.posts.length;
@@ -1491,6 +1500,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const batchCtx = collectPosterHeadersAndSamples(state.posts);
 
     const targetIdSet = new Set(targets.map(p => p.id));
+    const replacedCloudIds = targets.filter(p => p.status === 'cloud_queued').map(p => p.id);
     const firstTargetIdx = state.posts.findIndex(p => targetIdSet.has(p.id));
     const mergedAlbums = [];
 
@@ -1561,10 +1571,14 @@ document.addEventListener('DOMContentLoaded', () => {
     }, { renderPosts: true, renderPreview: true, previewPostId: mergedAlbums[0].id });
 
     syncCaptionColMapUI();
+    if (replacedCloudIds.length > 0) {
+      deleteCloudPostIdsSilently(replacedCloudIds);
+    }
     const khNum = (n) => (window.KhmerLunar && typeof window.KhmerLunar.toKhmerNum === 'function') ? window.KhmerLunar.toKhmerNum(n) : String(n);
-    const msg = `📦 បានបង្រួម ${unitPosts.length} Posters ➜ ${mergedAlbums.length} Album Posts (${khNum(groupSize)} រូប/Post) — ការពារ Spam Page & រួមឈ្មោះស្វ័យប្រវត្តិ!`;
+    const cloudHint = replacedCloudIds.length > 0 ? ' (ចុច "☁️ ទុកលើ Vercel Cloud" ដើម្បី Sync Album ថ្មី!)' : '';
+    const msg = `📦 បានបង្រួម ${unitPosts.length} Posters ➜ ${mergedAlbums.length} Album Posts (${khNum(groupSize)} រូប/Post)${cloudHint}`;
     logMessage(msg, 'success');
-    showToast(msg, 'success', 4600);
+    showToast(msg, 'success', 4800);
   };
 
   const splitMergedAlbumPosts = () => {
@@ -1580,6 +1594,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const targetIds = new Set(targets.map(p => p.id));
+    const replacedCloudIds = targets.filter(p => p.status === 'cloud_queued').map(p => p.id);
     let restoredCount = 0;
 
     mutateState(s => {
@@ -1607,6 +1622,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }, { renderPosts: true, renderPreview: true });
 
     syncCaptionColMapUI();
+    if (replacedCloudIds.length > 0) {
+      deleteCloudPostIdsSilently(replacedCloudIds);
+    }
     const msg = `↩️ បានបំបែក ${targets.length} Album Posts ត្រឡប់ជា ${restoredCount} Posts ដាច់ដោយឡែកវិញរួចរាល់!`;
     logMessage(msg, 'info');
     showToast(msg, 'success', 3600);
@@ -2141,6 +2159,7 @@ document.addEventListener('DOMContentLoaded', () => {
       case 'draft': return 'LOCAL DRAFT';
       case 'fb_draft': return 'FB DRAFT ✓';
       case 'scheduled': return 'LOCAL SCHEDULE';
+      case 'cloud_queued': return 'CLOUD AUTO ☁️';
       case 'fb_scheduled': return 'FB SCHEDULED ✓';
       case 'publishing': return 'SENDING...';
       case 'published': return 'PUBLISHED ✓';
@@ -2273,7 +2292,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (state.activeFilter === 'draft') {
       filteredPosts = filteredPosts.filter(p => p.status === 'draft' || p.status === 'fb_draft');
     } else if (state.activeFilter === 'scheduled') {
-      filteredPosts = filteredPosts.filter(p => p.status === 'scheduled' || p.status === 'fb_scheduled');
+      filteredPosts = filteredPosts.filter(p => p.status === 'scheduled' || p.status === 'fb_scheduled' || p.status === 'cloud_queued');
     } else if (state.activeFilter !== 'all') {
       filteredPosts = filteredPosts.filter(p => p.status === state.activeFilter);
     }
@@ -2604,13 +2623,16 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     });
 
-    // Delete Button
+    // Delete Button (also cleans up Cloud Queue if post was synced to Vercel Cloud!)
     document.querySelectorAll('.btn-delete-post').forEach(btn => {
       btn.addEventListener('click', (e) => {
         const id = e.currentTarget.dataset.id;
+        const target = state.posts.find(p => p.id === id);
+        const wasCloud = target && (target.status === 'cloud_queued' || target.cloudSyncedAt);
         mutateState(s => {
           s.posts = s.posts.filter(p => p.id !== id);
         }, { renderPosts: true, renderPreview: true });
+        if (wasCloud) deleteCloudPostIdsSilently([id]);
         logMessage(`បានលុប Post ដោយជោគជ័យ`, 'info');
         showToast('បានលុប Post រួចរាល់', 'info');
       });
@@ -3529,10 +3551,12 @@ document.addEventListener('DOMContentLoaded', () => {
       confirmVariant: 'danger'
     });
     if (ok) {
+      const cloudIdsToDelete = state.posts.filter(p => p.status === 'cloud_queued' || p.cloudSyncedAt).map(p => p.id);
       mutateState(s => {
         s.posts = [];
         s.activePreviewPostId = null;
       }, { renderPosts: true, renderPreview: true });
+      if (cloudIdsToDelete.length > 0) deleteCloudPostIdsSilently(cloudIdsToDelete);
       logMessage('🧹 បានលុប Posts ទាំងអស់ (រក្សាទុក Facebook Pages & Tokens ដដែល)', 'info');
       showToast('បានលុប Posts ទាំងអស់រួចរាល់ (Facebook Pages នៅរក្សាទុកដដែល)', 'info');
     }
@@ -3662,6 +3686,30 @@ document.addEventListener('DOMContentLoaded', () => {
       DOM.scheduleStartTime.addEventListener('change', () => {
         if (state.posts.length > 0 && DOM.scheduleStartTime.value && state.settings.scheduleMode === 'interval') {
           calculateAutoSchedules({ forceInterval: true });
+        }
+      });
+    }
+
+    // Vercel Cloud Auto-Publish Buttons (Save/Sync to Cloud, Pull Latest, Run Due Now)
+    if (DOM.btnSyncAllToCloud) {
+      DOM.btnSyncAllToCloud.addEventListener('click', () => {
+        ensureCloudPinThenRun((pin) => syncAllPostsToVercelCloud(pin));
+      });
+    }
+    if (DOM.btnPullCloudQueue) {
+      DOM.btnPullCloudQueue.addEventListener('click', () => {
+        ensureCloudPinThenRun((pin) => pullCloudQueueFromVercel(pin, { silent: false }));
+      });
+    }
+    if (DOM.btnRunCloudDueNow) {
+      DOM.btnRunCloudDueNow.addEventListener('click', () => {
+        ensureCloudPinThenRun((pin) => runCloudDuePostsNow(pin));
+      });
+    }
+    if (DOM.cloudQueueStatusText) {
+      DOM.cloudQueueStatusText.addEventListener('click', () => {
+        if (state.cloudQueueAvailable && !state.cloudQueueConfigured) {
+          showCloudSetupGuideModal();
         }
       });
     }
@@ -3910,9 +3958,11 @@ document.addEventListener('DOMContentLoaded', () => {
           confirmVariant: 'danger'
         });
         if (!ok) return;
+        const selectedCloudIds = selectedPosts.filter(p => p.status === 'cloud_queued' || p.cloudSyncedAt).map(p => p.id);
         mutateState(s => {
           s.posts = s.posts.filter(p => !p.selected);
         }, { renderPosts: true, renderPreview: true });
+        if (selectedCloudIds.length > 0) deleteCloudPostIdsSilently(selectedCloudIds);
         logMessage(`បានលុប ${selectedPosts.length} Posts`, 'info');
         showToast(`បានលុប ${selectedPosts.length} Posts រួចរាល់`, 'info');
         return;
@@ -3929,10 +3979,12 @@ document.addEventListener('DOMContentLoaded', () => {
         confirmVariant: 'danger'
       });
       if (!okAll) return;
+      const allCloudIds = state.posts.filter(p => p.status === 'cloud_queued' || p.cloudSyncedAt).map(p => p.id);
       mutateState(s => {
         s.posts = [];
         s.activePreviewPostId = null;
       }, { renderPosts: true, renderPreview: true });
+      if (allCloudIds.length > 0) deleteCloudPostIdsSilently(allCloudIds);
       logMessage(`បានលុប Posts ទាំង ${totalCount} រួចរាល់`, 'info');
       showToast(`បានលុប Posts ទាំង ${totalCount} រួចរាល់`, 'info');
     });
@@ -5119,9 +5171,19 @@ document.addEventListener('DOMContentLoaded', () => {
         saveStateToLocalStorage();
         updateCloudUnlockBannerVisibility();
 
+        setSessionCloudPin(pin);
         if (DOM.cloudUnlockModal) DOM.cloudUnlockModal.classList.remove('active');
         logMessage(`🔓 [CLOUD PIN UNLOCK] ភ្ជាប់ Facebook Pages ទាំង ${pages.length} ជោគជ័យ!`, 'success');
         showToast(`🔓 ដោះសោរជោគជ័យ! បានទាញ Facebook Pages ទាំង ${pages.length} ពី Cloud!`, 'success', 4500);
+
+        // Resume any pending Vercel Cloud Queue action (Sync / Pull / Run Due) automatically!
+        if (typeof pendingCloudAction === 'function') {
+          const nextAction = pendingCloudAction;
+          pendingCloudAction = null;
+          setTimeout(() => nextAction(pin), 150);
+        } else if (state.cloudQueueConfigured) {
+          setTimeout(() => pullCloudQueueFromVercel(pin, { silent: true }), 300);
+        }
       } catch (err) {
         if (DOM.cloudPinInput) DOM.cloudPinInput.value = '';
         const msg = err && err.message ? err.message : 'Network error';
@@ -5129,6 +5191,462 @@ document.addEventListener('DOMContentLoaded', () => {
         showToast('មិនអាចភ្ជាប់ទៅ Cloud Unlock API បានទេ!', 'error');
       }
     });
+  };
+
+  // ==========================================================================
+  // ☁️ Vercel Cloud Auto-Publish Queue Client (Blob + Vercel Schedules)
+  // ==========================================================================
+  const CLOUD_PIN_SS_KEY = 'FB_AUTOPOSTER_CLOUD_PIN_SS';
+  let pendingCloudAction = null;
+  let cloudSyncBusy = false;
+
+  const getSessionCloudPin = () => {
+    try { return (sessionStorage.getItem(CLOUD_PIN_SS_KEY) || '').trim(); } catch (_) { return ''; }
+  };
+  const setSessionCloudPin = (pin) => {
+    try { if (pin) sessionStorage.setItem(CLOUD_PIN_SS_KEY, String(pin).trim()); } catch (_) {}
+  };
+  const clearSessionCloudPin = () => {
+    try { sessionStorage.removeItem(CLOUD_PIN_SS_KEY); } catch (_) {}
+  };
+
+  const computeImagesSignature = (images) => {
+    const arr = Array.isArray(images) ? images : [];
+    return `${arr.length}:${arr.map(s => `${String(s || '').length}_${String(s || '').slice(0, 28)}_${String(s || '').slice(-20)}`).join('|')}`;
+  };
+
+  const createSmallThumbDataUrl = (imgSrc) => new Promise((resolve) => {
+    if (!imgSrc) { resolve(''); return; }
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const maxSide = 160;
+        const scale = Math.min(1, maxSide / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+        const cw = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+        const ch = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = cw;
+        canvas.height = ch;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, cw, ch);
+        ctx.drawImage(img, 0, 0, cw, ch);
+        resolve(canvas.toDataURL('image/jpeg', 0.65));
+      } catch (_) {
+        resolve('');
+      }
+    };
+    img.onerror = () => resolve('');
+    img.src = imgSrc;
+  });
+
+  const updateCloudQueueStatusUI = (customText = null) => {
+    const el = DOM.cloudQueueStatusText;
+    if (!el) return;
+    el.classList.remove('is-ready', 'is-warn');
+
+    if (customText) {
+      el.textContent = customText;
+      if (state.cloudQueueConfigured) el.classList.add('is-ready');
+      return;
+    }
+    if (!state.cloudQueueAvailable) {
+      el.textContent = 'ℹ️ Cloud Auto-Publish ដំណើរការលើ https://bulk-post.vercel.app';
+      return;
+    }
+    if (!state.cloudQueueConfigured) {
+      el.classList.add('is-warn');
+      el.textContent = !state.cloudQueueBlobConfigured
+        ? '⚠️ ត្រូវភ្ជាប់ Vercel Blob (១ នាទី) — ចុចមើលវិធីដំឡើង'
+        : `⚠️ ខ្វះ Vercel Env (${state.cloudQueueMissing.join(', ')}) — ចុចមើលវិធី`;
+      return;
+    }
+    const cloudQueuedCount = state.posts.filter(p => p.status === 'cloud_queued').length;
+    const publishedCount = state.posts.filter(p => p.status === 'published').length;
+    el.classList.add('is-ready');
+    el.textContent = cloudQueuedCount > 0
+      ? `☁️ Vercel Cloud សកម្ម • ${cloudQueuedCount} រង់ចាំផុស Auto | ${publishedCount} បានផុស`
+      : '☁️ Vercel Cloud រួចរាល់ • ឆែកផុស Auto រៀងរាល់ ១៥ នាទី';
+  };
+
+  const showCloudSetupGuideModal = () => {
+    const missingStr = (state.cloudQueueMissing || []).join(', ') || 'BLOB_READ_WRITE_TOKEN';
+    showStudioConfirm({
+      title: '☁️ របៀបបើក Vercel Blob (១ នាទី • ឥតគិតថ្លៃ 1GB)',
+      message: `ដើម្បីឱ្យ Vercel ផុស Auto ពេលបិទកុំព្យូទ័រ សូមភ្ជាប់ Vercel Blob ម្តងគត់ (ខ្វះ៖ ${missingStr})៖`,
+      metaLines: [
+        '១. ចូល Vercel Dashboard ➜ គម្រោង bulk-post ➜ ចុច Tab «Storage»',
+        '២. ចុច «Create Database» ➜ រើស «Blob» (Free) ➜ ដាក់ឈ្មោះ bulk-post-queue ➜ ចុច Create & Connect',
+        '៣. ចុច Redeploy ១ ដង រួចត្រឡប់មក Refresh វេបសាយនេះជាការស្រេច!'
+      ],
+      confirmText: 'យល់ព្រម',
+      cancelText: 'បិទ',
+      confirmVariant: 'primary'
+    });
+  };
+
+  const checkCloudQueueAvailability = async ({ silentPull = false } = {}) => {
+    try {
+      const res = await fetch('/api/cloud-queue', { method: 'GET', cache: 'no-store' });
+      if (!res || !res.ok) {
+        state.cloudQueueAvailable = false;
+        updateCloudQueueStatusUI();
+        return false;
+      }
+      const data = await res.json().catch(() => null);
+      if (!data || !data.ok) {
+        state.cloudQueueAvailable = false;
+        updateCloudQueueStatusUI();
+        return false;
+      }
+      state.cloudQueueAvailable = true;
+      state.cloudQueueConfigured = !!data.configured;
+      state.cloudQueueBlobConfigured = !!data.blobConfigured;
+      state.cloudQueueMissing = Array.isArray(data.missing) ? data.missing : [];
+      updateCloudQueueStatusUI();
+
+      if (silentPull && state.cloudQueueConfigured && getSessionCloudPin()) {
+        pullCloudQueueFromVercel(getSessionCloudPin(), { silent: true });
+      }
+      return state.cloudQueueConfigured;
+    } catch (_) {
+      state.cloudQueueAvailable = false;
+      updateCloudQueueStatusUI();
+      return false;
+    }
+  };
+
+  const ensureCloudPinThenRun = async (actionFn) => {
+    if (!state.cloudQueueAvailable || !state.cloudQueueConfigured) {
+      await checkCloudQueueAvailability({ silentPull: false });
+    }
+    if (!state.cloudQueueAvailable) {
+      showToast('☁️ មុខងារ Vercel Cloud Auto-Publish ដំណើរការលើ https://bulk-post.vercel.app ប៉ុណ្ណោះ!', 'warning', 4200);
+      return;
+    }
+    if (!state.cloudQueueConfigured) {
+      showCloudSetupGuideModal();
+      return;
+    }
+    const pin = getSessionCloudPin();
+    if (pin) {
+      actionFn(pin);
+      return;
+    }
+    pendingCloudAction = actionFn;
+    openCloudUnlockModal();
+    setCloudUnlockStatus('🔐 បញ្ចូល Cloud PIN ម្តងដើម្បីប្រើ Vercel Cloud Auto-Publish!', 'warn');
+  };
+
+  const deleteCloudPostIdsSilently = async (postIds) => {
+    const ids = Array.from(new Set((postIds || []).filter(Boolean)));
+    const pin = getSessionCloudPin();
+    if (!state.cloudQueueConfigured || !pin || ids.length === 0) return;
+    try {
+      await fetch('/api/cloud-queue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({ pin, action: 'delete_many', postIds: ids })
+      });
+      updateCloudQueueStatusUI();
+    } catch (_) {}
+  };
+
+  const syncAllPostsToVercelCloud = async (pin) => {
+    if (cloudSyncBusy) return;
+    const selectedPages = state.destinations.filter(d => d.type === 'page' && d.selected);
+    if (selectedPages.length === 0) {
+      showToast('សូមធីកជ្រើស Facebook Page យ៉ាងតិច ១ ក្នុងប្រអប់ទី ១ មុននឹងទុកលើ Cloud!', 'warning', 4000);
+      return;
+    }
+    const targetPageIds = selectedPages.map(p => String(p.id));
+
+    const isSyncable = (p) => p && p.status !== 'published' && p.status !== 'fb_scheduled' && p.status !== 'fb_draft' && Boolean(p.scheduledTime);
+    const hasSelected = state.posts.some(p => p.selected);
+    const targets = hasSelected
+      ? state.posts.filter(p => p.selected && isSyncable(p))
+      : state.posts.filter(isSyncable);
+
+    if (targets.length === 0) {
+      showToast('គ្មាន Post ដែលមានម៉ោង Schedule សម្រាប់ផ្ញើចូល Cloud ទេ! សូមចុច «កំណត់ម៉ោងលើ Posts ទាំងអស់» ជាមុនសិន។', 'warning', 4200);
+      return;
+    }
+
+    cloudSyncBusy = true;
+    const btn = DOM.btnSyncAllToCloud;
+    const btnSpan = btn ? btn.querySelector('span') : null;
+    const origLabel = btnSpan ? btnSpan.textContent : '☁️ ទុកលើ Vercel Cloud (ផុស Auto)';
+    if (btn) btn.disabled = true;
+
+    let syncedOk = 0;
+    let failedCount = 0;
+    let lastErr = '';
+
+    try {
+      setStudioProgress(0, `☁️ កំពុងផ្ញើ Posts ចូល Vercel Cloud (0/${targets.length})...`, 'កំពុង Upload រូប & កាលវិភាគ...');
+
+      for (let i = 0; i < targets.length; i++) {
+        const post = targets[i];
+        const scheduledAtMs = new Date(post.scheduledTime).getTime();
+        if (Number.isNaN(scheduledAtMs)) {
+          failedCount++;
+          lastErr = `Post #${i + 1}: ម៉ោង Schedule មិនត្រឹមត្រូវ`;
+          continue;
+        }
+
+        try {
+          const images = Array.isArray(post.images) ? post.images : [];
+          const sig = computeImagesSignature(images);
+          let imagePaths = Array.isArray(post.cloudImagePaths) ? [...post.cloudImagePaths] : [];
+          let imageUrls = Array.isArray(post.cloudImageUrls) ? [...post.cloudImageUrls] : [];
+
+          // Reuse already-uploaded Blob images if images haven't changed (instant reschedule/caption update!)
+          const needImageUpload = images.length > 0 && (post.cloudImagesHash !== sig || imagePaths.length !== images.length);
+          if (needImageUpload) {
+            imagePaths = [];
+            imageUrls = [];
+            for (let imgIdx = 0; imgIdx < images.length; imgIdx++) {
+              const src = images[imgIdx];
+              if (String(src).startsWith('data:image/')) {
+                const upRes = await fetch('/api/cloud-queue', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  cache: 'no-store',
+                  body: JSON.stringify({ pin, action: 'upload_image', postId: post.id, index: imgIdx, dataUrl: src })
+                });
+                if (upRes.status === 401) {
+                  clearSessionCloudPin();
+                  throw new Error('INVALID_PIN');
+                }
+                const upData = await upRes.json().catch(() => null);
+                if (!upRes.ok || !upData || !upData.ok) {
+                  throw new Error((upData && upData.error) || `Upload រូបទី ${imgIdx + 1} បរាជ័យ`);
+                }
+                imagePaths.push(upData.pathname);
+                imageUrls.push(upData.url || null);
+              } else if (post.cloudImagePaths && post.cloudImagePaths[imgIdx]) {
+                imagePaths.push(post.cloudImagePaths[imgIdx]);
+                imageUrls.push((post.cloudImageUrls && post.cloudImageUrls[imgIdx]) || null);
+              }
+            }
+          }
+
+          const thumbDataUrl = post.cloudThumbDataUrl || (images[0] ? await createSmallThumbDataUrl(images[0]) : '');
+
+          const upsertRes = await fetch('/api/cloud-queue', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            cache: 'no-store',
+            body: JSON.stringify({
+              pin,
+              action: 'upsert_post',
+              post: {
+                id: post.id,
+                caption: post.caption || '',
+                scheduledTime: post.scheduledTime,
+                scheduledAtMs,
+                targetPageIds,
+                imagePaths,
+                imageUrls,
+                thumbDataUrl,
+                imageCount: images.length,
+                posterMeta: post.posterMeta || null
+              }
+            })
+          });
+
+          if (upsertRes.status === 401) {
+            clearSessionCloudPin();
+            throw new Error('INVALID_PIN');
+          }
+          const upsertData = await upsertRes.json().catch(() => null);
+          if (!upsertRes.ok || !upsertData || !upsertData.ok) {
+            throw new Error((upsertData && upsertData.error) || `HTTP ${upsertRes.status}`);
+          }
+
+          post.status = upsertData.preservedPublished ? 'published' : 'cloud_queued';
+          post.targetGroups = [...targetPageIds];
+          post.cloudImagePaths = imagePaths;
+          post.cloudImageUrls = imageUrls;
+          post.cloudImagesHash = sig;
+          post.cloudThumbDataUrl = thumbDataUrl;
+          post.cloudSyncedAt = Date.now();
+          post.lastError = null;
+          syncedOk++;
+        } catch (err) {
+          if (err && err.message === 'INVALID_PIN') {
+            hideStudioProgress(0);
+            showToast('🔐 លេខកូដ PIN ផុតសុពលភាព — សូមបញ្ចូល PIN ម្តងទៀត!', 'warning', 3500);
+            pendingCloudAction = (newPin) => syncAllPostsToVercelCloud(newPin);
+            openCloudUnlockModal();
+            return;
+          }
+          failedCount++;
+          lastErr = (err && err.message) ? err.message : 'Sync failed';
+          post.lastError = `Cloud Sync បរាជ័យ: ${lastErr}`;
+        }
+
+        const pct = Math.round(((i + 1) / targets.length) * 100);
+        if (btnSpan) btnSpan.textContent = `☁️ កំពុងផ្ញើ... ${pct}%`;
+        setStudioProgress(pct, `☁️ កំពុងផ្ញើចូល Vercel Cloud (${i + 1}/${targets.length})...`, `${pct}% • ជោគជ័យ ${syncedOk}`);
+      }
+
+      mutateState(null, { renderPosts: true, renderPreview: true });
+      updateCloudQueueStatusUI();
+      setStudioProgress(100, `✅ បានរក្សាទុក ${syncedOk}/${targets.length} Posts លើ Vercel Cloud!`, 'បិទកុំព្យូទ័របាន — ដល់ម៉ោង Vercel ផុស Public ស្វ័យប្រវត្តិ');
+      hideStudioProgress(2800);
+
+      const summary = failedCount > 0
+        ? `☁️ រក្សាទុកលើ Vercel Cloud: ជោគជ័យ ${syncedOk}/${targets.length} (${lastErr})`
+        : `☁️ រក្សាទុកទាំង ${syncedOk} Posts លើ Vercel Cloud រួចរាល់! បិទកុំព្យូទ័រក៏ផុស Public Auto ហើយអាចកែម៉ោងបានគ្រប់ពេល!`;
+      logMessage(summary, failedCount > 0 ? 'warning' : 'success');
+      showToast(summary, failedCount > 0 ? 'warning' : 'success', 5000);
+    } finally {
+      if (btn) btn.disabled = false;
+      if (btnSpan) btnSpan.textContent = origLabel;
+      cloudSyncBusy = false;
+    }
+  };
+
+  const pullCloudQueueFromVercel = async (pin, { silent = false } = {}) => {
+    try {
+      if (!silent && DOM.btnPullCloudQueue) DOM.btnPullCloudQueue.disabled = true;
+      const res = await fetch('/api/cloud-queue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({ pin, action: 'list' })
+      });
+      if (res.status === 401) {
+        clearSessionCloudPin();
+        if (!silent) {
+          showToast('🔐 PIN មិនត្រឹមត្រូវ — សូមបញ្ចូល PIN ម្តងទៀត!', 'warning');
+          pendingCloudAction = (newPin) => pullCloudQueueFromVercel(newPin, { silent: false });
+          openCloudUnlockModal();
+        }
+        return;
+      }
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data || !data.ok) {
+        if (!silent) showToast((data && data.error) || 'មិនអាចទាញ Cloud Queue បានទេ!', 'error');
+        return;
+      }
+
+      const cloudPosts = Array.isArray(data.posts) ? data.posts : [];
+      let added = 0;
+      let updated = 0;
+
+      mutateState(s => {
+        const localById = new Map(s.posts.map(p => [p.id, p]));
+        cloudPosts.forEach(cp => {
+          const local = localById.get(cp.id);
+          const displayImages = (Array.isArray(cp.imageUrls) && cp.imageUrls.filter(Boolean).length > 0)
+            ? cp.imageUrls.filter(Boolean)
+            : (cp.thumbDataUrl ? [cp.thumbDataUrl] : []);
+
+          if (local) {
+            local.status = cp.status || local.status;
+            if (cp.publishedId) local.publishedId = cp.publishedId;
+            if (cp.fbPermalink) local.fbPermalink = cp.fbPermalink;
+            if (cp.status === 'published') {
+              local.fbPostMode = 'public';
+              local.fbIsPublished = true;
+            }
+            if (Array.isArray(cp.pageResults) && cp.pageResults.length > 0) local.pageResults = cp.pageResults;
+            local.lastError = cp.lastError || null;
+            if (cp.scheduledTime) local.scheduledTime = cp.scheduledTime;
+            if (cp.caption) local.caption = cp.caption;
+            local.cloudImagePaths = Array.isArray(cp.imagePaths) ? cp.imagePaths : (local.cloudImagePaths || []);
+            local.cloudImageUrls = Array.isArray(cp.imageUrls) ? cp.imageUrls : (local.cloudImageUrls || []);
+            local.cloudThumbDataUrl = cp.thumbDataUrl || local.cloudThumbDataUrl || '';
+            local.cloudSyncedAt = cp.updatedAt || Date.now();
+            updated++;
+          } else {
+            const created = createPostObject(
+              displayImages[0] || null,
+              displayImages.slice(1),
+              cp.caption || '',
+              cp.scheduledTime || (cp.scheduledAtMs ? formatLocalIsoDatetime(new Date(cp.scheduledAtMs)) : null),
+              cp.posterMeta || null
+            );
+            created.id = cp.id;
+            created.status = cp.status || 'cloud_queued';
+            created.targetGroups = Array.isArray(cp.targetPageIds) ? cp.targetPageIds : [];
+            created.publishedId = cp.publishedId || null;
+            created.fbPermalink = cp.fbPermalink || null;
+            created.fbPostMode = cp.status === 'published' ? 'public' : null;
+            created.fbIsPublished = cp.status === 'published';
+            created.pageResults = Array.isArray(cp.pageResults) ? cp.pageResults : [];
+            created.lastError = cp.lastError || null;
+            created.cloudImagePaths = Array.isArray(cp.imagePaths) ? cp.imagePaths : [];
+            created.cloudImageUrls = Array.isArray(cp.imageUrls) ? cp.imageUrls : [];
+            created.cloudThumbDataUrl = cp.thumbDataUrl || '';
+            created.cloudImagesHash = computeImagesSignature(created.images);
+            created.cloudSyncedAt = cp.updatedAt || Date.now();
+            s.posts.push(created);
+            added++;
+          }
+        });
+      }, { renderPosts: true, renderPreview: true });
+
+      const queuedNow = cloudPosts.filter(p => p.status === 'cloud_queued').length;
+      const pubNow = cloudPosts.filter(p => p.status === 'published').length;
+      updateCloudQueueStatusUI(`☁️ Cloud Queue: ${queuedNow} រង់ចាំផុស | ${pubNow} បានផុស Auto`);
+      if (!silent) {
+        const msg = `🔄 ទាញពី Vercel Cloud រួចរាល់: សរុប ${cloudPosts.length} Posts (${queuedNow} រង់ចាំ, ${pubNow} បានផុស; ថ្មី ${added}, អាប់ដេត ${updated})`;
+        logMessage(msg, 'success');
+        showToast(msg, 'success', 4200);
+      }
+    } catch (err) {
+      if (!silent) showToast(`មិនអាចទាញពី Cloud បានទេ: ${err.message || err}`, 'error');
+    } finally {
+      if (!silent && DOM.btnPullCloudQueue) DOM.btnPullCloudQueue.disabled = false;
+    }
+  };
+
+  const runCloudDuePostsNow = async (pin) => {
+    try {
+      if (DOM.btnRunCloudDueNow) {
+        DOM.btnRunCloudDueNow.disabled = true;
+        DOM.btnRunCloudDueNow.textContent = '⏳ កំពុងឆែក...';
+      }
+      const res = await fetch('/api/cloud-queue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({ pin, action: 'run_due_now' })
+      });
+      if (res.status === 401) {
+        clearSessionCloudPin();
+        showToast('🔐 PIN មិនត្រឹមត្រូវ — សូមបញ្ចូល PIN ម្តងទៀត!', 'warning');
+        pendingCloudAction = (newPin) => runCloudDuePostsNow(newPin);
+        openCloudUnlockModal();
+        return;
+      }
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data || !data.ok) {
+        showToast((data && data.error) || 'មិនអាចដំណើរការ Cloud Auto-Publish បានទេ!', 'error');
+        return;
+      }
+
+      if (data.due === 0) {
+        showToast(`☁️ ឆែករួច (${data.checked} Posts លើ Cloud): មិនទាន់មាន Post ណាដល់ម៉ោងផុសទេ!`, 'info', 3600);
+      } else {
+        const msg = `🚀 Vercel Cloud បានផុស Public: ជោគជ័យ ${data.published}/${data.due} (បរាជ័យ ${data.failed})`;
+        logMessage(msg, data.failed > 0 ? 'warning' : 'success');
+        showToast(msg, data.failed > 0 ? 'warning' : 'success', 4500);
+      }
+      await pullCloudQueueFromVercel(pin, { silent: true });
+    } catch (err) {
+      showToast(`មានបញ្ហា៖ ${err.message || err}`, 'error');
+    } finally {
+      if (DOM.btnRunCloudDueNow) {
+        DOM.btnRunCloudDueNow.disabled = false;
+        DOM.btnRunCloudDueNow.textContent = '▶ ផុសដល់ម៉ោងឥឡូវ';
+      }
+    }
   };
 
   // ==========================================================================
@@ -5351,6 +5869,9 @@ document.addEventListener('DOMContentLoaded', () => {
       // On Vercel public site (no local-config.js): detect Private Cloud PIN Unlock API!
       checkCloudUnlockAvailability();
     }
+
+    // Check Vercel Cloud Auto-Publish Queue availability (auto-pulls status if PIN unlocked in session)
+    checkCloudQueueAvailability({ silentPull: true });
   };
 
   init();

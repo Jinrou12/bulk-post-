@@ -1,0 +1,21 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/cloud-autopublish.js": {
+      "maxDuration": 60,
+      "experimentalTriggers": [
+        { "type": "schedule/v1beta" }
+      ]
+    },
+    "api/cloud-queue.js": {
+      "maxDuration": 30
+    }
+  },
+  "schedules": {
+    "cloud-autopublish": {
+      "schedule": "*/15 * * * *",
+      "timezone": "Asia/Phnom_Penh",
+      "function": "api/cloud-autopublish"
+    }
+  }
+}

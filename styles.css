@@ -2873,6 +2873,93 @@ body.light-theme #workspaceToolbar .fb-bulk-split-btn {
   background: rgba(245, 158, 11, 0.12);
 }
 
+/* Vercel Cloud Auto-Publish Controls & Status Badge (Strictly Scoped) */
+#smartScheduleCard .ss-cloud-sync-btn {
+  background: linear-gradient(135deg, #2563eb 0%, #7c3aed 100%);
+  border: 1px solid rgba(167, 139, 250, 0.45);
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(124, 58, 237, 0.28);
+}
+
+#smartScheduleCard .ss-cloud-sync-btn:hover {
+  filter: brightness(1.08);
+  box-shadow: 0 6px 18px rgba(124, 58, 237, 0.4);
+}
+
+#smartScheduleCard .ss-cloud-panel {
+  margin-top: 8px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  background: var(--bg-input);
+  border: 1px solid rgba(139, 92, 246, 0.3);
+}
+
+#smartScheduleCard .ss-cloud-status {
+  font-size: 0.7rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+#smartScheduleCard .ss-cloud-status.is-ready {
+  color: #a7f3d0;
+}
+
+#smartScheduleCard .ss-cloud-status.is-warn {
+  color: #fcd34d;
+  cursor: pointer;
+}
+
+body.light-theme #smartScheduleCard .ss-cloud-status.is-ready {
+  color: #047857;
+}
+
+body.light-theme #smartScheduleCard .ss-cloud-status.is-warn {
+  color: #b45309;
+}
+
+#smartScheduleCard .ss-cloud-mini-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+
+#smartScheduleCard .ss-cloud-mini-btn {
+  border: 1px solid var(--border-color);
+  background: var(--bg-card);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 5px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: var(--transition);
+  white-space: nowrap;
+}
+
+#smartScheduleCard .ss-cloud-mini-btn:hover {
+  border-color: rgba(139, 92, 246, 0.6);
+  background: rgba(139, 92, 246, 0.14);
+}
+
+#smartScheduleCard .ss-cloud-mini-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+#postsContainer .status-badge.cloud_queued {
+  background: rgba(139, 92, 246, 0.18);
+  color: #c4b5fd;
+  border: 1px solid rgba(167, 139, 250, 0.42);
+}
+
+body.light-theme #postsContainer .status-badge.cloud_queued {
+  background: rgba(124, 58, 237, 0.12);
+  color: #6d28d9;
+  border-color: rgba(124, 58, 237, 0.35);
+}
+
 /* Responsive Adjustments */
 @media (max-width: 1220px) {
   .app-body {

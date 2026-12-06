@@ -19,7 +19,7 @@
   <!-- Facebook JavaScript SDK Root -->
   <div id="fb-root"></div>
 
-  <link rel="stylesheet" href="styles.css?v=20261207c" />
+  <link rel="stylesheet" href="styles.css?v=20261207d" />
 </head>
 
 <body>
@@ -260,14 +260,35 @@
               <i data-lucide="wand-2"></i>
               <span>កំណត់ម៉ោងលើ Posts ទាំងអស់</span>
             </button>
-            <button class="btn btn-primary btn-full btn-glow" id="btnPushAllNativeSchedule"
+            <button class="btn btn-primary btn-full ss-cloud-sync-btn" id="btnSyncAllToCloud"
+              title="រក្សាទុក Posts ចូល Vercel Cloud Queue — បិទកុំព្យូទ័រក៏ Vercel ផុស Public Auto ហើយអាចកែម៉ោង/បង្រួម Album បានគ្រប់ពេល!">
+              <i data-lucide="cloud-upload"></i>
+              <span>☁️ ទុកលើ Vercel Cloud (ផុស Auto)</span>
+            </button>
+            <button class="btn btn-secondary btn-full" id="btnPushAllNativeSchedule"
               title="ផ្ញើ Posts ដែលបានកំណត់ម៉ោងទៅ Facebook Schedule ពិតៗ (បិទ Browser ក៏ Facebook ផុសឱ្យដែរ)">
               <i data-lucide="calendar-check"></i>
               <span>🚀 ផ្ញើ Schedule ទាំងអស់ទៅ FB</span>
             </button>
           </div>
+
+          <!-- Compact Vercel Cloud Auto-Publish Status & Controls -->
+          <div class="ss-cloud-panel" id="cloudQueuePanel">
+            <div class="ss-cloud-status" id="cloudQueueStatusText">
+              ☁️ កំពុងពិនិត្យ Vercel Cloud Auto-Publish...
+            </div>
+            <div class="ss-cloud-mini-row">
+              <button type="button" class="ss-cloud-mini-btn" id="btnPullCloudQueue" title="ទាញ Posts និងស្ថានភាព Published ថ្មីបំផុតពី Vercel Cloud">
+                🔄 ទាញពី Cloud
+              </button>
+              <button type="button" class="ss-cloud-mini-btn" id="btnRunCloudDueNow" title="ត្រួតពិនិត្យ និងផុស Posts ដែលដល់ម៉ោងលើ Vercel ភ្លាមៗ">
+                ▶ ផុសដល់ម៉ោងឥឡូវ
+              </button>
+            </div>
+          </div>
+
           <div class="helper-micro-note">
-            💡 Facebook Schedule តម្រូវម៉ោងអនាគតចន្លោះ <strong>១០ នាទី – ៣០ ថ្ងៃ</strong>
+            💡 Cloud Auto-Publish ឆែកផុសរៀងរាល់ <strong>១៥ នាទី</strong> (បិទ PC ក៏ផុស Auto ហើយកែម៉ោងបានគ្រប់ពេល)
           </div>
         </div>
 
@@ -908,7 +929,7 @@
   <script src="khmer-lunar.js?v=20261206f"></script>
 
   <!-- Core App Logic JavaScript -->
-  <script src="app.js?v=20261207c"></script>
+  <script src="app.js?v=20261207d"></script>
 
   <!-- Facebook SDK (loads async after page is ready) -->
   <script>

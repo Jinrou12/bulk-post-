@@ -75,4 +75,4 @@
 * **គោលការណ៍ Rolling Snapshot**: ផ្នែកនេះត្រូវតែប្រើប្រព័ន្ធ **In-Place Overwrite** រក្សាត្រឹមតែ ៣-៤ បន្ទាត់សង្ខេបចុងក្រោយ (ហាម append logs នាំឱ្យឯកសាររីកធំ)។
 * **កាលបរិច្ឆេទ**: 2026-12-07
 * **គម្រោង**: FB AutoPoster Pro (`bulk-post`)
-* **ការងារកំពុងបន្ត**: ថ្មី (`?v=20261207c`): បន្ថែម **📦 1-Click បង្រួម Album (2–5 រូប/Post) + ↩️ បំបែកវិញ** (រួមឈ្មោះសប្បុរសជន & ការពាររូប Banner ស្ទួន) និង **🧠 Smart Schedule** (កំណត់ Post/ថ្ងៃ + ម៉ោងសកម្ម + គណនាតាមថ្ងៃបុណ្យ Deadline + ភ្លើងសញ្ញា Anti-Spam + **FB Gap-Fill** ឆែក `/{page-id}/scheduled_posts` រួចដាក់ Post ថ្មីចូលចន្លោះម៉ោងទំនេរស្វ័យប្រវត្តិ, តេស្ត 5/5 Smart Schedule + 154 DOM IDs + Vercel Live រួចរាល់)។
+* **ការងារកំពុងបន្ត**: ថ្មី (`?v=20261207d`): បង្កើតប្រព័ន្ធ **☁️ Vercel Cloud Auto-Publish Queue** (`lib/cloud-publisher.js`, `api/cloud-queue.js`, `api/cloud-autopublish.js`, `vercel.json` — Vercel Blob + Vercel Schedules `*/15 * * * *` `Asia/Phnom_Penh` + Atomic Lock + Auto Blob Image Cleanup + PIN-Protected Sync/Pull/Run-Due + Custom Metrics, តេស្ត 159 DOM IDs & API Tests រួចរាល់) រួមជាមួយ Album Merge/Split & Smart Schedule Gap-Fill។
