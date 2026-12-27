@@ -1,9 +1,11 @@
 import { metric } from '@vercel/functions';
 import {
+  WAKEUP_TIMEZONE,
+  WAKEUP_TOPIC,
   jsonResponse,
   getCloudConfigStatus,
   verifyStudioPin,
-  listCloudPosts,
+  listCloudPostsWithStatus,
   readPostJson,
   writePostJson,
   patchQueueIndex,
@@ -77,8 +79,10 @@ export async function GET() {
   return jsonResponse({
     ok: true,
     ...status,
-    scheduleCadence: '*/15 * * * *',
-    timezone: 'Asia/Phnom_Penh'
+    scheduleMode: 'smart-relay',
+    scheduleCadence: 'smart-relay',
+    wakeupTopic: WAKEUP_TOPIC,
+    timezone: WAKEUP_TIMEZONE
   }, 200);
 }
 
@@ -120,9 +124,9 @@ export async function POST(request) {
 
     switch (actionName) {
       case 'list': {
-        const posts = await listCloudPosts();
+        const { posts, wakeup } = await listCloudPostsWithStatus();
         metric('cloud_queue.action', 1, { action: 'list', outcome: 'success' });
-        return jsonResponse({ ok: true, posts, serverNowMs: Date.now() }, 200);
+        return jsonResponse({ ok: true, posts, wakeup, serverNowMs: Date.now() }, 200);
       }
 
       case 'upload_image': {
@@ -145,12 +149,17 @@ export async function POST(request) {
         if (!resObj.ok) {
           return jsonResponse({ ok: false, code: resObj.code, error: resObj.error }, resObj.status || 400);
         }
-        await patchQueueIndex({ upsert: [resObj.post] });
+        const updatedIdx = await patchQueueIndex({
+          upsert: [resObj.post],
+          reconcileWakeup: true,
+          reason: 'upsert_post'
+        });
         metric('cloud_queue.action', 1, { action: 'upsert_post', outcome: 'success' });
         return jsonResponse({
           ok: true,
           post: resObj.post,
-          preservedPublished: Boolean(resObj.preservedPublished)
+          preservedPublished: Boolean(resObj.preservedPublished),
+          wakeup: updatedIdx ? updatedIdx.wakeup : null
         }, 200);
       }
 
@@ -189,31 +198,46 @@ export async function POST(request) {
             });
           }
         }
+        let updatedIdx = null;
         if (indexUpserts.length > 0) {
-          await patchQueueIndex({ upsert: indexUpserts });
+          updatedIdx = await patchQueueIndex({
+            upsert: indexUpserts,
+            reconcileWakeup: true,
+            reason: 'upsert_posts_batch'
+          });
         }
         metric('cloud_queue.action', 1, { action: 'upsert_posts_batch', outcome: 'success' });
-        return jsonResponse({ ok: true, results, savedCount: indexUpserts.length }, 200);
+        return jsonResponse({
+          ok: true,
+          results,
+          savedCount: indexUpserts.length,
+          wakeup: updatedIdx ? updatedIdx.wakeup : null
+        }, 200);
       }
 
       case 'delete_post': {
         const id = sanitizePostId(body.postId);
-        const deleted = await deleteCloudPostAndAssets(id);
+        const { deleted, wakeup } = await deleteCloudPostAndAssets(id);
         metric('cloud_queue.action', 1, { action: 'delete_post', outcome: 'success' });
-        return jsonResponse({ ok: true, deleted, id }, 200);
+        return jsonResponse({ ok: true, deleted, id, wakeup }, 200);
       }
 
       case 'delete_many': {
         const ids = Array.isArray(body.postIds) ? body.postIds.slice(0, 200) : [];
-        const { deletedCount } = await deleteManyCloudPostsAndAssets(ids);
+        const { deletedCount, wakeup } = await deleteManyCloudPostsAndAssets(ids);
         metric('cloud_queue.action', 1, { action: 'delete_many', outcome: 'success' });
-        return jsonResponse({ ok: true, deletedCount }, 200);
+        return jsonResponse({ ok: true, deletedCount, wakeup }, 200);
       }
 
       case 'rebuild_index': {
-        const { index } = await rebuildQueueIndexFromLegacyPosts();
+        await rebuildQueueIndexFromLegacyPosts();
+        const updatedIdx = await patchQueueIndex({ reconcileWakeup: true, reason: 'rebuild_index' });
         metric('cloud_queue.action', 1, { action: 'rebuild_index', outcome: 'success' });
-        return jsonResponse({ ok: true, count: Object.keys(index.items).length }, 200);
+        return jsonResponse({
+          ok: true,
+          count: updatedIdx ? Object.keys(updatedIdx.items).length : 0,
+          wakeup: updatedIdx ? updatedIdx.wakeup : null
+        }, 200);
       }
 
       case 'run_due_now': {

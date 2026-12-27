@@ -4,18 +4,11 @@
     "api/cloud-autopublish.js": {
       "maxDuration": 60,
       "experimentalTriggers": [
-        { "type": "schedule/v1beta" }
+        { "type": "queue/v2beta", "topic": "cloud-autopublish" }
       ]
     },
     "api/cloud-queue.js": {
       "maxDuration": 30
-    }
-  },
-  "schedules": {
-    "cloud-autopublish": {
-      "schedule": "*/15 * * * *",
-      "timezone": "Asia/Phnom_Penh",
-      "function": "api/cloud-autopublish"
     }
   }
 }

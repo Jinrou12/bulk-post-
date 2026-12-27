@@ -55,7 +55,8 @@ document.addEventListener('DOMContentLoaded', () => {
     cloudQueueAvailable: false,
     cloudQueueConfigured: false,
     cloudQueueBlobConfigured: false,
-    cloudQueueMissing: []
+    cloudQueueMissing: [],
+    cloudWakeup: null
   };
 
   // Legacy fake destination IDs to auto-purge from old localStorage sessions
@@ -5262,12 +5263,51 @@ document.addEventListener('DOMContentLoaded', () => {
         : `⚠️ ខ្វះ Vercel Env (${state.cloudQueueMissing.join(', ')}) — ចុចមើលវិធី`;
       return;
     }
+    const formatWakeupLabel = (wakeup) => {
+      const atStr = wakeup && wakeup.state === 'armed' && wakeup.at ? String(wakeup.at) : '';
+      const m = atStr.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/);
+      if (m) {
+        const now = new Date();
+        const todayY = String(now.getFullYear());
+        const todayM = String(now.getMonth() + 1).padStart(2, '0');
+        const todayD = String(now.getDate()).padStart(2, '0');
+        return (m[1] === todayY && m[2] === todayM && m[3] === todayD)
+          ? m[4]
+          : `${m[3]}/${m[2]} ${m[4]}`;
+      }
+      const earliest = state.posts
+        .filter(p => p && p.status === 'cloud_queued' && p.scheduledTime)
+        .map(p => ({ ms: new Date(p.scheduledTime).getTime(), raw: p.scheduledTime }))
+        .filter(x => Number.isFinite(x.ms))
+        .sort((a, b) => a.ms - b.ms)[0];
+      if (earliest) {
+        const d = new Date(earliest.ms);
+        const hh = String(d.getHours()).padStart(2, '0');
+        const mm = String(d.getMinutes()).padStart(2, '0');
+        const dd = String(d.getDate()).padStart(2, '0');
+        const mo = String(d.getMonth() + 1).padStart(2, '0');
+        return `${dd}/${mo} ${hh}:${mm}`;
+      }
+      return 'ដល់ម៉ោង';
+    };
+
     const cloudQueuedCount = state.posts.filter(p => p.status === 'cloud_queued').length;
     const publishedCount = state.posts.filter(p => p.status === 'published').length;
-    el.classList.add('is-ready');
-    el.textContent = cloudQueuedCount > 0
-      ? `☁️ Vercel Cloud សកម្ម • ${cloudQueuedCount} រង់ចាំផុស Auto | ${publishedCount} បានផុស`
-      : '☁️ Vercel Cloud រួចរាល់ • ឆែកផុស Auto រៀងរាល់ ១៥ នាទី';
+    if (cloudQueuedCount > 0) {
+      if (state.cloudWakeup && state.cloudWakeup.lastError && state.cloudWakeup.state !== 'armed') {
+        el.classList.add('is-warn');
+        el.textContent = `⚠️ Cloud ${cloudQueuedCount} រង់ចាំ • កំណត់ Smart Wakeup មិនទាន់បាន`;
+      } else {
+        el.classList.add('is-ready');
+        const nextLabel = formatWakeupLabel(state.cloudWakeup);
+        el.textContent = `⏰ Smart Wakeup • ភ្ញាក់ ${nextLabel} (${cloudQueuedCount} រង់ចាំ | ${publishedCount} បានផុស)`;
+      }
+    } else {
+      el.classList.add('is-ready');
+      el.textContent = publishedCount > 0
+        ? `😴 Smart Sleep • ដេកស្ងៀម (0 ការដាស់) | ${publishedCount} បានផុស`
+        : '😴 Smart Sleep • ដេកស្ងៀម (ភ្ញាក់តែពេលមាន Post ដល់ម៉ោង)';
+    }
   };
 
   const showCloudSetupGuideModal = () => {
@@ -5344,12 +5384,16 @@ document.addEventListener('DOMContentLoaded', () => {
     const pin = getSessionCloudPin();
     if (!state.cloudQueueConfigured || !pin || ids.length === 0) return;
     try {
-      await fetch('/api/cloud-queue', {
+      const res = await fetch('/api/cloud-queue', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         cache: 'no-store',
         body: JSON.stringify({ pin, action: 'delete_many', postIds: ids })
       });
+      const data = await res.json().catch(() => null);
+      if (data && data.ok && data.wakeup) {
+        state.cloudWakeup = data.wakeup;
+      }
       updateCloudQueueStatusUI();
     } catch (_) {}
   };
@@ -5424,6 +5468,9 @@ document.addEventListener('DOMContentLoaded', () => {
           return;
         }
 
+        if (upsertData.wakeup) {
+          state.cloudWakeup = upsertData.wakeup;
+        }
         const resultsById = new Map(upsertData.results.map(r => [String(r.id), r]));
         batchEntries.forEach((entry, idx) => {
           const r = resultsById.get(String(entry.payload.id)) || upsertData.results[idx];
@@ -5648,9 +5695,12 @@ document.addEventListener('DOMContentLoaded', () => {
         });
       }, { renderPosts: true, renderPreview: true });
 
+      if (data.wakeup) {
+        state.cloudWakeup = data.wakeup;
+      }
       const queuedNow = cloudPosts.filter(p => p.status === 'cloud_queued').length;
       const pubNow = cloudPosts.filter(p => p.status === 'published').length;
-      updateCloudQueueStatusUI(`☁️ Cloud Queue: ${queuedNow} រង់ចាំផុស | ${pubNow} បានផុស Auto`);
+      updateCloudQueueStatusUI();
       if (!silent) {
         const msg = `🔄 ទាញពី Vercel Cloud រួចរាល់: សរុប ${cloudPosts.length} Posts (${queuedNow} រង់ចាំ, ${pubNow} បានផុស; ថ្មី ${added}, អាប់ដេត ${updated})`;
         logMessage(msg, 'success');
@@ -5688,6 +5738,9 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
+      if (data.wakeup) {
+        state.cloudWakeup = data.wakeup;
+      }
       if (data.due === 0) {
         showToast(`☁️ ឆែករួច (${data.checked} Posts លើ Cloud): មិនទាន់មាន Post ណាដល់ម៉ោងផុសទេ!`, 'info', 3600);
       } else {

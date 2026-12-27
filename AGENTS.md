@@ -75,4 +75,4 @@
 * **គោលការណ៍ Rolling Snapshot**: ផ្នែកនេះត្រូវតែប្រើប្រព័ន្ធ **In-Place Overwrite** រក្សាត្រឹមតែ ៣-៤ បន្ទាត់សង្ខេបចុងក្រោយ (ហាម append logs នាំឱ្យឯកសាររីកធំ)។
 * **កាលបរិច្ចេទ**: 2026-12-27
 * **គម្រោង**: FB AutoPoster Pro (`bulk-post`)
-* **ការងារកំពុងបន្ត**: ថ្មី (`?v=20261227a`): ប្ដូរ Vercel Cloud Queue ទៅប្រើឯកសារសន្ទស្សន៍ `cloud-queue/index.json` ជំនួស `list()` ដើម្បីកាត់បន្ថយ **Blob Advanced Operations** លើ Cron ១៥ នាទីពី `~2,880/ខែ` មកត្រឹម **`0` (ពេលគ្មាន Post ដល់ម៉ោង)** + បន្ថែម `upsert_posts_batch` និង `deleteManyCloudPostsAndAssets` ដើម្បីសរសេរ Index តែម្ដងក្នុងមួយ Batch (ជាមួយ One-Time Auto-Migration ពី `cloud-queue/posts/*.json` ចាស់)។
+* **ការងារកំពុងបន្ត**: ថ្មី (`?v=20261227b`): ប្ដូរ Vercel Cloud Auto-Publish ទៅជា **Smart Next-Wakeup Relay** (`@vercel/schedules` Dynamic `type: 'single'` + `@vercel/queue` `handleCallback` + `cloud-queue/index.json`) — លុប Static Cron ១៥ នាទីចោល, ភ្ញាក់តែម្ដងតាមម៉ោង Post ជិតបំផុត (ឧ. 6AM → ផុស → កំណត់ 12PM → ដេក → 12PM → ផុស → Smart Sleep 0 ការដាស់/0 Blob Ops ពេលអស់ Post) + បង្ហាញស្ថានភាព 😴 Smart Sleep / ⏰ Smart Wakeup លើ UI។
