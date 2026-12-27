@@ -6,13 +6,62 @@ import {
   listCloudPosts,
   readPostJson,
   writePostJson,
+  patchQueueIndex,
+  rebuildQueueIndexFromLegacyPosts,
   uploadPostImage,
   deleteCloudPostAndAssets,
+  deleteManyCloudPostsAndAssets,
   processDueCloudPosts,
   sanitizePostId
 } from '../lib/cloud-publisher.js';
 
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // stay safely under Vercel 4.5MB body limit
+
+async function validateAndSavePostRecord(raw) {
+  if (!raw || typeof raw !== 'object' || !raw.id) {
+    return { ok: false, status: 400, code: 'INVALID_POST', error: 'ទិន្នន័យ Post មិនត្រឹមត្រូវ។' };
+  }
+  const id = sanitizePostId(raw.id);
+  const existing = await readPostJson(id);
+  // Never overwrite an already-published post back into queued accidentally
+  if (existing && existing.status === 'published' && raw.status !== 'published') {
+    return { ok: true, id, post: existing, preservedPublished: true };
+  }
+
+  const scheduledAtMs = Number(raw.scheduledAtMs);
+  if (!Number.isFinite(scheduledAtMs) || scheduledAtMs <= 0) {
+    return { ok: false, status: 400, code: 'INVALID_TIME', error: 'ម៉ោង Schedule មិនត្រឹមត្រូវ។' };
+  }
+  const targetPageIds = Array.isArray(raw.targetPageIds)
+    ? raw.targetPageIds.map(String).filter(Boolean).slice(0, 30)
+    : [];
+  if (targetPageIds.length === 0) {
+    return { ok: false, status: 400, code: 'NO_PAGES', error: 'សូមធីកជ្រើស Facebook Page យ៉ាងតិច ១!' };
+  }
+
+  const postRecord = {
+    id,
+    caption: String(raw.caption || '').slice(0, 60000),
+    scheduledTime: String(raw.scheduledTime || ''),
+    scheduledAtMs,
+    targetPageIds,
+    imagePaths: Array.isArray(raw.imagePaths) ? raw.imagePaths.map(String).filter(Boolean).slice(0, 20) : [],
+    imageUrls: Array.isArray(raw.imageUrls) ? raw.imageUrls.map(u => (u ? String(u) : null)).slice(0, 20) : [],
+    thumbDataUrl: typeof raw.thumbDataUrl === 'string' ? raw.thumbDataUrl.slice(0, 60000) : '',
+    imageCount: Math.max(0, Number(raw.imageCount) || (Array.isArray(raw.imagePaths) ? raw.imagePaths.length : 0)),
+    posterMeta: raw.posterMeta || null,
+    status: raw.status === 'published' ? 'published' : 'cloud_queued',
+    retryCount: 0,
+    publishedId: existing ? existing.publishedId : null,
+    fbPermalink: existing ? existing.fbPermalink : null,
+    pageResults: existing ? existing.pageResults : [],
+    lastError: null,
+    createdAt: existing && existing.createdAt ? existing.createdAt : Date.now()
+  };
+
+  const saved = await writePostJson(postRecord);
+  return { ok: true, id, post: saved, preservedPublished: false };
+}
 
 function parseDataUrl(dataUrl) {
   const m = String(dataUrl || '').match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
@@ -92,51 +141,59 @@ export async function POST(request) {
       }
 
       case 'upsert_post': {
-        const raw = body.post;
-        if (!raw || typeof raw !== 'object' || !raw.id) {
-          return jsonResponse({ ok: false, code: 'INVALID_POST', error: 'ទិន្នន័យ Post មិនត្រឹមត្រូវ។' }, 400);
+        const resObj = await validateAndSavePostRecord(body.post);
+        if (!resObj.ok) {
+          return jsonResponse({ ok: false, code: resObj.code, error: resObj.error }, resObj.status || 400);
         }
-        const id = sanitizePostId(raw.id);
-        const existing = await readPostJson(id);
-        // Never overwrite an already-published post back into queued accidentally
-        if (existing && existing.status === 'published' && raw.status !== 'published') {
-          return jsonResponse({ ok: true, post: existing, preservedPublished: true }, 200);
-        }
-
-        const scheduledAtMs = Number(raw.scheduledAtMs);
-        if (!Number.isFinite(scheduledAtMs) || scheduledAtMs <= 0) {
-          return jsonResponse({ ok: false, code: 'INVALID_TIME', error: 'ម៉ោង Schedule មិនត្រឹមត្រូវ។' }, 400);
-        }
-        const targetPageIds = Array.isArray(raw.targetPageIds)
-          ? raw.targetPageIds.map(String).filter(Boolean).slice(0, 30)
-          : [];
-        if (targetPageIds.length === 0) {
-          return jsonResponse({ ok: false, code: 'NO_PAGES', error: 'សូមធីកជ្រើស Facebook Page យ៉ាងតិច ១!' }, 400);
-        }
-
-        const postRecord = {
-          id,
-          caption: String(raw.caption || '').slice(0, 60000),
-          scheduledTime: String(raw.scheduledTime || ''),
-          scheduledAtMs,
-          targetPageIds,
-          imagePaths: Array.isArray(raw.imagePaths) ? raw.imagePaths.map(String).filter(Boolean).slice(0, 20) : [],
-          imageUrls: Array.isArray(raw.imageUrls) ? raw.imageUrls.map(u => (u ? String(u) : null)).slice(0, 20) : [],
-          thumbDataUrl: typeof raw.thumbDataUrl === 'string' ? raw.thumbDataUrl.slice(0, 60000) : '',
-          imageCount: Math.max(0, Number(raw.imageCount) || (Array.isArray(raw.imagePaths) ? raw.imagePaths.length : 0)),
-          posterMeta: raw.posterMeta || null,
-          status: raw.status === 'published' ? 'published' : 'cloud_queued',
-          retryCount: 0,
-          publishedId: existing ? existing.publishedId : null,
-          fbPermalink: existing ? existing.fbPermalink : null,
-          pageResults: existing ? existing.pageResults : [],
-          lastError: null,
-          createdAt: existing && existing.createdAt ? existing.createdAt : Date.now()
-        };
-
-        await writePostJson(postRecord);
+        await patchQueueIndex({ upsert: [resObj.post] });
         metric('cloud_queue.action', 1, { action: 'upsert_post', outcome: 'success' });
-        return jsonResponse({ ok: true, post: postRecord }, 200);
+        return jsonResponse({
+          ok: true,
+          post: resObj.post,
+          preservedPublished: Boolean(resObj.preservedPublished)
+        }, 200);
+      }
+
+      case 'upsert_posts_batch': {
+        const rawPosts = Array.isArray(body.posts) ? body.posts.slice(0, 25) : [];
+        if (rawPosts.length === 0) {
+          return jsonResponse({ ok: false, code: 'EMPTY_BATCH', error: 'គ្មាន Post សម្រាប់រក្សាទុកទេ។' }, 400);
+        }
+        const results = [];
+        const indexUpserts = [];
+        for (const raw of rawPosts) {
+          try {
+            const resObj = await validateAndSavePostRecord(raw);
+            if (resObj.ok) {
+              indexUpserts.push(resObj.post);
+              results.push({
+                id: resObj.id,
+                ok: true,
+                post: resObj.post,
+                preservedPublished: Boolean(resObj.preservedPublished)
+              });
+            } else {
+              results.push({
+                id: raw && raw.id ? String(raw.id) : null,
+                ok: false,
+                code: resObj.code,
+                error: resObj.error
+              });
+            }
+          } catch (err) {
+            results.push({
+              id: raw && raw.id ? String(raw.id) : null,
+              ok: false,
+              code: 'SAVE_ERROR',
+              error: (err && err.message) ? err.message : 'Save failed'
+            });
+          }
+        }
+        if (indexUpserts.length > 0) {
+          await patchQueueIndex({ upsert: indexUpserts });
+        }
+        metric('cloud_queue.action', 1, { action: 'upsert_posts_batch', outcome: 'success' });
+        return jsonResponse({ ok: true, results, savedCount: indexUpserts.length }, 200);
       }
 
       case 'delete_post': {
@@ -148,15 +205,15 @@ export async function POST(request) {
 
       case 'delete_many': {
         const ids = Array.isArray(body.postIds) ? body.postIds.slice(0, 200) : [];
-        let deletedCount = 0;
-        for (const rawId of ids) {
-          try {
-            const ok = await deleteCloudPostAndAssets(rawId);
-            if (ok) deletedCount++;
-          } catch (_) {}
-        }
+        const { deletedCount } = await deleteManyCloudPostsAndAssets(ids);
         metric('cloud_queue.action', 1, { action: 'delete_many', outcome: 'success' });
         return jsonResponse({ ok: true, deletedCount }, 200);
+      }
+
+      case 'rebuild_index': {
+        const { index } = await rebuildQueueIndexFromLegacyPosts();
+        metric('cloud_queue.action', 1, { action: 'rebuild_index', outcome: 'success' });
+        return jsonResponse({ ok: true, count: Object.keys(index.items).length }, 200);
       }
 
       case 'run_due_now': {

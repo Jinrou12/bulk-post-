@@ -5387,6 +5387,66 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       setStudioProgress(0, `☁️ កំពុងផ្ញើ Posts ចូល Vercel Cloud (0/${targets.length})...`, 'កំពុង Upload រូប & កាលវិភាគ...');
 
+      const BATCH_MAX_POSTS = 8;
+      const BATCH_MAX_BYTES = 1_500_000;
+      let pendingBatch = [];
+      let pendingBytes = 0;
+
+      const flushPendingBatch = async () => {
+        if (pendingBatch.length === 0) return;
+        const batchEntries = pendingBatch;
+        pendingBatch = [];
+        pendingBytes = 0;
+
+        const upsertRes = await fetch('/api/cloud-queue', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          cache: 'no-store',
+          body: JSON.stringify({
+            pin,
+            action: 'upsert_posts_batch',
+            posts: batchEntries.map(e => e.payload)
+          })
+        });
+
+        if (upsertRes.status === 401) {
+          clearSessionCloudPin();
+          throw new Error('INVALID_PIN');
+        }
+        const upsertData = await upsertRes.json().catch(() => null);
+        if (!upsertRes.ok || !upsertData || !upsertData.ok || !Array.isArray(upsertData.results)) {
+          const errMsg = (upsertData && upsertData.error) || `HTTP ${upsertRes.status}`;
+          batchEntries.forEach(entry => {
+            failedCount++;
+            lastErr = errMsg;
+            entry.post.lastError = `Cloud Sync បរាជ័យ: ${errMsg}`;
+          });
+          return;
+        }
+
+        const resultsById = new Map(upsertData.results.map(r => [String(r.id), r]));
+        batchEntries.forEach((entry, idx) => {
+          const r = resultsById.get(String(entry.payload.id)) || upsertData.results[idx];
+          if (!r || !r.ok) {
+            const errMsg = (r && r.error) || 'Sync failed';
+            failedCount++;
+            lastErr = errMsg;
+            entry.post.lastError = `Cloud Sync បរាជ័យ: ${errMsg}`;
+            return;
+          }
+          const post = entry.post;
+          post.status = r.preservedPublished ? 'published' : 'cloud_queued';
+          post.targetGroups = [...targetPageIds];
+          post.cloudImagePaths = entry.imagePaths;
+          post.cloudImageUrls = entry.imageUrls;
+          post.cloudImagesHash = entry.sig;
+          post.cloudThumbDataUrl = entry.thumbDataUrl;
+          post.cloudSyncedAt = Date.now();
+          post.lastError = null;
+          syncedOk++;
+        });
+      };
+
       for (let i = 0; i < targets.length; i++) {
         const post = targets[i];
         const scheduledAtMs = new Date(post.scheduledTime).getTime();
@@ -5434,47 +5494,30 @@ document.addEventListener('DOMContentLoaded', () => {
           }
 
           const thumbDataUrl = post.cloudThumbDataUrl || (images[0] ? await createSmallThumbDataUrl(images[0]) : '');
+          const payload = {
+            id: post.id,
+            caption: post.caption || '',
+            scheduledTime: post.scheduledTime,
+            scheduledAtMs,
+            targetPageIds,
+            imagePaths,
+            imageUrls,
+            thumbDataUrl,
+            imageCount: images.length,
+            posterMeta: post.posterMeta || null
+          };
+          const approxBytes = JSON.stringify(payload).length;
 
-          const upsertRes = await fetch('/api/cloud-queue', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            cache: 'no-store',
-            body: JSON.stringify({
-              pin,
-              action: 'upsert_post',
-              post: {
-                id: post.id,
-                caption: post.caption || '',
-                scheduledTime: post.scheduledTime,
-                scheduledAtMs,
-                targetPageIds,
-                imagePaths,
-                imageUrls,
-                thumbDataUrl,
-                imageCount: images.length,
-                posterMeta: post.posterMeta || null
-              }
-            })
-          });
-
-          if (upsertRes.status === 401) {
-            clearSessionCloudPin();
-            throw new Error('INVALID_PIN');
-          }
-          const upsertData = await upsertRes.json().catch(() => null);
-          if (!upsertRes.ok || !upsertData || !upsertData.ok) {
-            throw new Error((upsertData && upsertData.error) || `HTTP ${upsertRes.status}`);
+          if (pendingBatch.length >= BATCH_MAX_POSTS || (pendingBatch.length > 0 && pendingBytes + approxBytes > BATCH_MAX_BYTES)) {
+            await flushPendingBatch();
           }
 
-          post.status = upsertData.preservedPublished ? 'published' : 'cloud_queued';
-          post.targetGroups = [...targetPageIds];
-          post.cloudImagePaths = imagePaths;
-          post.cloudImageUrls = imageUrls;
-          post.cloudImagesHash = sig;
-          post.cloudThumbDataUrl = thumbDataUrl;
-          post.cloudSyncedAt = Date.now();
-          post.lastError = null;
-          syncedOk++;
+          pendingBatch.push({ post, payload, imagePaths, imageUrls, sig, thumbDataUrl });
+          pendingBytes += approxBytes;
+
+          if (pendingBatch.length >= BATCH_MAX_POSTS) {
+            await flushPendingBatch();
+          }
         } catch (err) {
           if (err && err.message === 'INVALID_PIN') {
             hideStudioProgress(0);
@@ -5490,7 +5533,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const pct = Math.round(((i + 1) / targets.length) * 100);
         if (btnSpan) btnSpan.textContent = `☁️ កំពុងផ្ញើ... ${pct}%`;
-        setStudioProgress(pct, `☁️ កំពុងផ្ញើចូល Vercel Cloud (${i + 1}/${targets.length})...`, `${pct}% • ជោគជ័យ ${syncedOk}`);
+        setStudioProgress(pct, `☁️ កំពុងផ្ញើចូល Vercel Cloud (${i + 1}/${targets.length})...`, `${pct}% • រៀបចំរួច ${i + 1}/${targets.length}`);
+      }
+
+      try {
+        await flushPendingBatch();
+      } catch (err) {
+        if (err && err.message === 'INVALID_PIN') {
+          hideStudioProgress(0);
+          showToast('🔐 លេខកូដ PIN ផុតសុពលភាព — សូមបញ្ចូល PIN ម្តងទៀត!', 'warning', 3500);
+          pendingCloudAction = (newPin) => syncAllPostsToVercelCloud(newPin);
+          openCloudUnlockModal();
+          return;
+        }
+        failedCount++;
+        lastErr = (err && err.message) ? err.message : 'Sync failed';
       }
 
       mutateState(null, { renderPosts: true, renderPreview: true });

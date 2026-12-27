@@ -73,6 +73,6 @@
 
 ## ស្ថានភាពបច្ចុប្បន្ន និងកិច្ចការត្រូវបន្ត (Active Session Milestone)
 * **គោលការណ៍ Rolling Snapshot**: ផ្នែកនេះត្រូវតែប្រើប្រព័ន្ធ **In-Place Overwrite** រក្សាត្រឹមតែ ៣-៤ បន្ទាត់សង្ខេបចុងក្រោយ (ហាម append logs នាំឱ្យឯកសាររីកធំ)។
-* **កាលបរិច្ឆេទ**: 2026-12-07
+* **កាលបរិច្ចេទ**: 2026-12-27
 * **គម្រោង**: FB AutoPoster Pro (`bulk-post`)
-* **ការងារកំពុងបន្ត**: ថ្មី (`?v=20261207d`): បង្កើតប្រព័ន្ធ **☁️ Vercel Cloud Auto-Publish Queue** (`lib/cloud-publisher.js`, `api/cloud-queue.js`, `api/cloud-autopublish.js`, `vercel.json` — Vercel Blob + Vercel Schedules `*/15 * * * *` `Asia/Phnom_Penh` + Atomic Lock + Auto Blob Image Cleanup + PIN-Protected Sync/Pull/Run-Due + Custom Metrics, តេស្ត 159 DOM IDs & API Tests រួចរាល់) រួមជាមួយ Album Merge/Split & Smart Schedule Gap-Fill។
+* **ការងារកំពុងបន្ត**: ថ្មី (`?v=20261227a`): ប្ដូរ Vercel Cloud Queue ទៅប្រើឯកសារសន្ទស្សន៍ `cloud-queue/index.json` ជំនួស `list()` ដើម្បីកាត់បន្ថយ **Blob Advanced Operations** លើ Cron ១៥ នាទីពី `~2,880/ខែ` មកត្រឹម **`0` (ពេលគ្មាន Post ដល់ម៉ោង)** + បន្ថែម `upsert_posts_batch` និង `deleteManyCloudPostsAndAssets` ដើម្បីសរសេរ Index តែម្ដងក្នុងមួយ Batch (ជាមួយ One-Time Auto-Migration ពី `cloud-queue/posts/*.json` ចាស់)។
